@@ -323,7 +323,10 @@ class ChromiumProcess:
             args.insert(1, f"--proxy-server={self.proxy}")
         if self.headless:
             args[1:1] = ["--headless=new", "--disable-gpu"]
-        if hasattr(os, "geteuid") and os.geteuid() == 0:
+        no_sandbox = os.environ.get("MUSE2API_NO_SANDBOX", "").strip().lower() in (
+            "1", "true", "yes", "on",
+        )
+        if no_sandbox or (hasattr(os, "geteuid") and os.geteuid() == 0):
             args.insert(1, "--no-sandbox")
         return args
 

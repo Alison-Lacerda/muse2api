@@ -22,6 +22,16 @@ def test_auth_required(client: TestClient):
     assert r.json()["error"]["code"] == "invalid_api_key"
 
 
+def test_auth_bypass_rejected(client: TestClient):
+    r_llm = client.get("/v1/models", headers={"Authorization": "Bearer LLM_fake"})
+    assert r_llm.status_code == 401
+    r_ua = client.get(
+        "/v1/models",
+        headers={"Authorization": "Bearer invalid", "User-Agent": "muse-build/1.0"},
+    )
+    assert r_ua.status_code == 401
+
+
 def test_models(client: TestClient, auth: dict[str, str]):
     ids = {m["id"] for m in client.get("/v1/models", headers=auth).json()["data"]}
     assert {"muse-chat", "muse-image", "muse-video", "gpt-4o"} <= ids
