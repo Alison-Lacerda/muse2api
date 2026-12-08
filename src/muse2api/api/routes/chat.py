@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 
 from ...core.media import load_image_ref
 from ...core.models import resolve_model
-from ...core.prompt import FlatPrompt, flatten_messages, message_turns
+from ...core.prompt import FlatPrompt, flatten_messages, message_turns, persona_prefix
 from ...core.tools import extract_tool_calls
 from ...drivers.base import ChatRequest, InputImage
 from ...errors import InvalidRequest, Muse2APIError
@@ -248,7 +248,11 @@ async def chat_completions(body: ChatCompletionRequest, request: Request,
     tool_names = _available_tool_names(body)
     log.info("chat_completions: stream=%s, tools=%s, user_q=%r, msgs=%d",
              body.stream, tool_names, user_q, len(body.messages))
-    flat = flatten_messages([m.model_dump() for m in body.messages], tools=body.tools)
+    flat = flatten_messages(
+        [m.model_dump() for m in body.messages],
+        tools=body.tools,
+        persona=persona_prefix(svc.settings),
+    )
     if not flat.text and not flat.images:
         message = "messages contain no text or images"
         raise InvalidRequest(message)

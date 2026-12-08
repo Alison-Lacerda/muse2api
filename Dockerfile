@@ -9,6 +9,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY prompts ./prompts
 RUN pip install --no-cache-dir .
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

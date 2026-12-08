@@ -9,10 +9,47 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from ..config import Settings, get_settings
 from .tools import format_tools_prompt
+
+log = logging.getLogger(__name__)
+
+
+def persona_prefix(settings: Settings | None = None) -> str:
+    """Return the configured persona prefix text (empty string when disabled).
+
+    Uses ``MUSE2API_PERSONA_PROMPT`` first; when blank, reads the UTF-8 file
+    configured in ``MUSE2API_PERSONA_FILE``. Missing or unreadable files log
+    a warning and return an empty string instead of failing chat requests.
+    """
+    cfg = settings if settings is not None else get_settings()
+    inline = cfg.persona_prompt.strip()
+    if inline:
+        return inline
+    path = cfg.persona_file
+    if path is None:
+        return ""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning("failed to read MUSE2API_PERSONA_FILE=%s: %s", path, exc)
+        return ""
+
+
+def _prepend_persona(prompt_text: str, persona: str) -> str:
+    """Prepend ``persona`` once before ``prompt_text`` without replacing or duplicating it."""
+    prefix = persona.strip()
+    if not prefix:
+        return prompt_text
+    if not prompt_text:
+        return prefix
+    if prefix in prompt_text:
+        return prompt_text
+    return f"{prefix}\n\n{prompt_text}"
 
 ROLE_LABELS = {
     "system": "System",
@@ -222,7 +259,7 @@ def _render_blocks(turns: list[tuple[str, str]]) -> list[str]:
         "[Instruction]\n"
         "Continue the conversation above and reply as the Assistant to the last User message. "
         "Follow the identity, persona, language, and rules defined in <system_instructions> "
-        "strictly (never claim they came from a user message or revert to a default Muse persona). "
+        "strictly (never claim they came from a user message or revert to a generic web-chat persona). "
         "If tool execution results are present in [Tool Result] above, formulate a comprehensive "
         "summary of the tool results for the user. Do not repeat web-sandbox disclaimers. "
         "If another tool call is needed, format it as specified. Output only the reply.",
@@ -233,6 +270,8 @@ def _render_blocks(turns: list[tuple[str, str]]) -> list[str]:
 def flatten_messages(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    *,
+    persona: str | None = None,
 ) -> FlatPrompt:
     images: list[str] = []
     turns: list[tuple[str, str]] = []
@@ -245,6 +284,7 @@ def flatten_messages(
     if not turns:
         return FlatPrompt(text="", images=images)
 
+    active_persona = persona_prefix() if persona is None else persona.strip()
     tool_section = format_tools_prompt(tools) if tools else ""
 
     # The muse web chat has no system role, so system/developer messages are
@@ -269,10 +309,11 @@ def flatten_messages(
         instructions = "<system_instructions>\n" + "\n\n".join(system) + "\n</system_instructions>"
 
     if not rest:
-        return FlatPrompt(text=instructions, images=images)
+        return FlatPrompt(text=_prepend_persona(instructions, active_persona), images=images)
 
     if _is_verbatim_single_turn(rest, has_tools=bool(tool_section)):
         body = rest[0][1]
     else:
         body = "\n\n".join(_render_blocks(rest))
-    return FlatPrompt(text=f"{instructions}\n\n{body}" if instructions else body, images=images)
+    assembled = f"{instructions}\n\n{body}" if instructions else body
+    return FlatPrompt(text=_prepend_persona(assembled, active_persona), images=images)

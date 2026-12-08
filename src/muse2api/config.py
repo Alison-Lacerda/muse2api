@@ -111,11 +111,31 @@ class Settings(BaseSettings):
     keepalive_enabled: bool = True
     keepalive_interval: float = 600
 
+    # --- persona reinforcement ---
+    persona_prompt: str = Field(
+        default="",
+        description="Optional persona prompt prepended once at the start of every prompt, "
+        "before <system_instructions>. Overrides MUSE2API_PERSONA_FILE when non-empty.",
+    )
+    persona_file: Path | None = Field(
+        default=None,
+        description="Optional path to a UTF-8 file containing the persona prompt "
+        "prepended before <system_instructions> when MUSE2API_PERSONA_PROMPT is empty.",
+    )
+
     @field_validator("browser_profile_dir", mode="before")
     @classmethod
     def _blank_profile_dir_is_unset(cls, value: object) -> object:
         """``.env.example`` ships ``MUSE2API_BROWSER_PROFILE_DIR=``; ``Path("")`` would be the
         working directory, so Chrome would scatter its profile across the repo root."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("persona_file", mode="before")
+    @classmethod
+    def _blank_persona_file_is_unset(cls, value: object) -> object:
+        """Treat blank ``MUSE2API_PERSONA_FILE=`` in ``.env`` as unset (None)."""
         if isinstance(value, str) and not value.strip():
             return None
         return value

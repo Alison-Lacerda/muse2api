@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ...core.media import load_image_ref
 from ...core.models import resolve_model
-from ...core.prompt import FlatPrompt, flatten_messages, message_turns
+from ...core.prompt import FlatPrompt, flatten_messages, message_turns, persona_prefix
 from ...drivers.base import ChatRequest, InputImage
 from ...errors import InvalidRequest, Muse2APIError
 from ...services.container import Services
@@ -258,7 +258,7 @@ async def create_response(body: ResponseRequest, request: Request,
     request.state.model = body.model  # logged even if it does not resolve
     spec = resolve_model(body.model, "chat")
     request.state.model = body.model or spec.id
-    flat = flatten_messages(_to_messages(body))
+    flat = flatten_messages(_to_messages(body), persona=persona_prefix(svc.settings))
     if not flat.text and not flat.images:
         message = "input contains no text or images"
         raise InvalidRequest(message)
