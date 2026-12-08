@@ -86,8 +86,10 @@ def format_tools_prompt(tools: list[dict[str, Any]]) -> str:
     lines.extend([
         "[Tool Calling Instructions]",
         "When a tool is needed to answer the user:",
-        "1. Invoke an available tool rather than guessing its result.",
-        "2. To invoke a tool, output a tool call block in EXACTLY this format:",
+        ("1. Invoke an available client tool rather than guessing its result. "
+         "NEVER run your own internal cloud/web VM sandbox tools to read files, run shell "
+         "commands, or execute code: your internal VM is NOT the user's machine."),
+        "2. To invoke a tool on the user's host, output a literal tool call block in EXACTLY this format:",
         "<tool_call>",
         '{"name": "<tool_name>", "arguments": {<arguments>}}',
         "</tool_call>",
@@ -95,7 +97,7 @@ def format_tools_prompt(tools: list[dict[str, Any]]) -> str:
         "```json",
         '{"tool_calls": [{"name": "<tool_name>", "arguments": {<arguments>}}]}',
         "```",
-        ("4. The client runs the tool and returns its output in a `[Tool Result]` "
+        ("4. The client runs the tool on the user's host and returns its output in a `[Tool Result]` "
          "block (with `[Tool Output (<tool>)]`); base your answer on that output."),
         "5. When all needed information is already in context, answer directly.",
     ])
