@@ -220,6 +220,8 @@ async function run() {
 
     const res = await fetch(base + "/admin/accounts", {
       method: "POST",
+      credentials: "include",
+      redirect: "manual",
       headers: {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + key,
@@ -227,9 +229,27 @@ async function run() {
       body: JSON.stringify({ label, cookies, cookie_expires: expires }),
     });
 
+    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+      log(
+        "Blocked by Cloudflare Access login.\nOpen " + base + "/cdn-cgi/access/logout, sign in again to /dashboard, then retry (or use 'Copy cookie string' below).",
+        "warn"
+      );
+      return;
+    }
+
+    const contentType = res.headers.get("content-type") || "";
     const text = await res.text();
     let data;
-    try { data = JSON.parse(text); } catch (e) { data = {}; }
+    try { data = JSON.parse(text); } catch (e) { data = null; }
+
+    if (res.ok && (!contentType.includes("application/json") || !data || typeof data !== "object")) {
+      log(
+        "Unexpected non-JSON response (likely Cloudflare Access login page).\nRefresh your /dashboard login at " + base + "/cdn-cgi/access/logout, then retry (or use 'Copy cookie string' below).",
+        "warn"
+      );
+      return;
+    }
+    data = data || {};
 
     if (res.status === 401) {
       log(s("badKey"), "bad");
@@ -262,6 +282,34 @@ async function run() {
   }
 }
 
+async function copyCookies() {
+  const label = $("label").value.trim();
+  $("copy").disabled = true;
+  log(s("reading"));
+
+  try {
+    const { cookies } = await grabCookies();
+    const names = Object.keys(cookies);
+    if (!names.length) {
+      log(s("noCookies"), "bad");
+      return;
+    }
+    const missing = ESSENTIAL.filter((n) => !(n in cookies));
+    if (missing.length) {
+      log(s("missingCore", { n: names.length, missing: missing.join(", ") }), "warn");
+      return;
+    }
+    const raw = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ");
+    const line = label ? `${label} | ${raw}` : raw;
+    await navigator.clipboard.writeText(line);
+    log(`\u2713 Copied ${names.length} cookies to clipboard. Paste in Dashboard -> Bulk import.`, "ok");
+  } catch (e) {
+    log("Clipboard copy failed: " + (e && e.message ? e.message : String(e)), "bad");
+  } finally {
+    $("copy").disabled = false;
+  }
+}
+
 // ---- init ----
 applyLang();
 $("langSel").addEventListener("change", (e) => {
@@ -269,4 +317,5 @@ $("langSel").addEventListener("change", (e) => {
   applyLang();
 });
 $("go").addEventListener("click", run);
+$("copy").addEventListener("click", copyCookies);
 loadCfg();
