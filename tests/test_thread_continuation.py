@@ -22,8 +22,9 @@ from muse2api.core.prompt import (
     turn_hashes,
 )
 from muse2api.drivers.base import ChatRequest, DriverCapabilities, MuseDriver
+from muse2api.drivers.browser import dom
 from muse2api.drivers.browser.driver import MAX_HOT_PAGES, BrowserDriver, _Tab
-from muse2api.errors import UpstreamTimeout
+from muse2api.errors import UpstreamError, UpstreamTimeout
 
 
 class _SpyDriver(MuseDriver):
@@ -595,6 +596,180 @@ def test_tools_prompt_folded_into_system_instructions_with_tool_result_label():
     assert "`[Tool Result]`" in sys_part
     assert "[System]" not in body
     assert "[User]\nOlá, Muse!" in body
+
+
+async def test_open_saved_waits_for_hydration_and_loaded_history_before_returning(
+    fast_driver, monkeypatch,
+):
+    drv, _ = fast_driver
+    acc = Account(id="a7", cookies={"hatch_sess": "x"})
+
+    class _ReopenSession(_FakeSession):
+        def __init__(self, steps: list[tuple[dict[str, Any], dict[str, Any]]]) -> None:
+            super().__init__()
+            self.steps = steps
+            self.calls = 0
+
+        async def evaluate(self, script: str, timeout: float | None = None) -> Any:
+            if script == "location.href":
+                return self.href
+            if "path: location.pathname" in script:
+                idx = min(self.calls, len(self.steps) - 1)
+                self.calls += 1
+                return self.steps[idx][0]
+            if "agentCount" in script:
+                idx = min(max(self.calls - 1, 0), len(self.steps) - 1)
+                return self.steps[idx][1]
+            return {}
+
+    def _steps(agent_count: int) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        not_ready = {"ready": False, "hasInput": True, "path": "/thread/t1", "head": ""}
+        ready_page = {"ready": True, "hasInput": True, "path": "/thread/t1", "head": ""}
+        return [
+            (not_ready, {"agentCount": 0, "lastMessageId": "", "lastText": "", "generating": False, "tail": ""}),
+            (ready_page, {"agentCount": 0, "lastMessageId": "", "lastText": "", "generating": False, "tail": ""}),
+            (ready_page, {"agentCount": agent_count, "lastMessageId": "msg-7", "lastText": "", "generating": False, "tail": ""}),
+            (ready_page, {"agentCount": agent_count, "lastMessageId": "msg-7", "lastText": "OLD REPLY", "generating": False, "tail": ""}),
+        ]
+
+    # Scenario A: known last_message_id returns once hydration + msg-7 text render
+    sess_a = _ReopenSession(_steps(3))
+    tab_a = _Tab(acc.id, "ctx", "ta", sess_a)  # type: ignore[arg-type]
+    tab_a.thread_url = "https://muse.ai/thread/t1"
+    tab_a.last_message_id = "msg-7"
+    await drv._open_saved(tab_a)
+    assert sess_a.calls == 4
+
+    # Scenario B: without last_message_id, waits 2 extra stability polls after text renders
+    sess_b = _ReopenSession(_steps(3))
+    tab_b = _Tab(acc.id, "ctx", "tb", sess_b)  # type: ignore[arg-type]
+    tab_b.thread_url = "https://muse.ai/thread/t1"
+    await drv._open_saved(tab_b)
+    assert sess_b.calls == 6
+
+    # Scenario C: reopened thread at hot_bubble_limit fails fast so caller rolls over
+    sess_c = _ReopenSession([_steps(4)[-1]])
+    tab_c = _Tab(acc.id, "ctx", "tc", sess_c)  # type: ignore[arg-type]
+    tab_c.thread_url = "https://muse.ai/thread/t1"
+    with pytest.raises(UpstreamTimeout, match="blocked or full"):
+        await drv._open_saved(tab_c)
+    assert sess_c.calls == 1
+
+
+def test_is_new_reply_rejects_same_message_id_even_if_agent_count_grows():
+    assert BrowserDriver._is_new_reply({"agentCount": 7, "lastMessageId": "msg-4"}, 4, "msg-4") is False
+    assert BrowserDriver._is_new_reply({"agentCount": 4, "lastMessageId": "msg-5"}, 4, "msg-4") is True
+    assert BrowserDriver._is_new_reply({"agentCount": 5, "lastMessageId": ""}, 4, "msg-4") is True
+
+
+async def test_poll_reply_uses_tab_last_message_id_and_persists_new_id(fast_driver, monkeypatch):
+    drv, _ = fast_driver
+    acc = Account(id="a8", cookies={"hatch_sess": "x"})
+    tab = await drv._checkout(acc)
+    tab.last_message_id = "msg-old"
+
+    base = {"agentCount": 0, "lastMessageId": "", "lastText": ""}
+    snapshots = iter([
+        {"agentCount": 7, "lastMessageId": "msg-old", "lastText": "STALE OLD REPLY", "generating": False},
+        {"agentCount": 7, "lastMessageId": "msg-old", "lastText": "STALE OLD REPLY", "generating": False},
+        {"agentCount": 8, "lastMessageId": "msg-new", "lastText": "FRESH REPLY", "generating": False},
+    ])
+    last_snap = {"agentCount": 8, "lastMessageId": "msg-new", "lastText": "FRESH REPLY", "generating": False}
+
+    async def fake_state(t: _Tab) -> dict[str, Any]:
+        return next(snapshots, last_snap)
+
+    monkeypatch.setattr(drv, "_state", fake_state)
+    req = ChatRequest(prompt="follow", model="muse-chat", timeout=5.0, first_token_timeout=2.0)
+    chunks = [snap async for snap in drv._poll_reply(tab, base, req)]
+    assert chunks[-1] == "FRESH REPLY"
+    assert all("STALE" not in c for c in chunks)
+    assert tab.last_message_id == "msg-new"
+
+    req_hot = ChatRequest(
+        prompt="follow", model="muse-chat", conversation_hint="k:persist",
+        turns=message_turns([{"role": "user", "content": "hi"}]),
+    )
+    drv._save_hot(tab, acc, req_hot, "https://muse.ai/thread/t-persist")
+    await drv._checkin(tab)
+
+    restored = await drv._checkout(acc, prefer=lambda t: not t.has_state)
+    drv._forget(restored)
+    drv._load_hot(restored, acc, "k:persist")
+    assert restored.last_message_id == "msg-new"
+    await drv._checkin(restored)
+
+
+async def test_send_falls_back_and_fails_when_click_does_not_clear_input(fast_driver, monkeypatch):
+    import muse2api.drivers.browser.driver as mod
+
+    drv, _ = fast_driver
+    acc = Account(id="a9", cookies={"hatch_sess": "x"})
+    clock = itertools.count(1.0, 0.5)
+    monkeypatch.setattr(mod.time, "monotonic", lambda: next(clock))
+
+    class _StuckSendSession(_FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.keys: list[str] = []
+
+        async def send(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            if method == "Input.dispatchKeyEvent" and params:
+                self.keys.append(str(params.get("key") or ""))
+            return await super().send(method, params)
+
+        async def evaluate(self, script: str, timeout: float | None = None) -> Any:
+            if "no-input" in script:
+                return {"ok": True, "len": 5}
+            if "return 'missing'" in script:
+                return "clicked"
+            if script == dom.INPUT_EMPTY:
+                return False
+            return {}
+
+    sess = _StuckSendSession()
+    tab = _Tab(acc.id, "ctx", "t-stuck", sess)  # type: ignore[arg-type]
+    with pytest.raises(UpstreamError, match="did not submit"):
+        await drv._send(tab, "hello")
+    assert "Enter" in sess.keys
+
+
+async def test_fallback_tab_evicts_least_recently_used_tab(tmp_path, monkeypatch):
+    import muse2api.drivers.browser.driver as mod
+
+    clock = itertools.count(10.0, 1.0)
+    monkeypatch.setattr(mod.time, "monotonic", lambda: next(clock))
+
+    drv = BrowserDriver(Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path,
+        account_max_concurrency=2,
+        warm_threads=0,
+    ))
+    ids = itertools.count()
+
+    async def fake_open(account: Account) -> _Tab:
+        return _Tab(account.id, "ctx", f"t{next(ids)}", _FakeSession())  # type: ignore[arg-type]
+
+    monkeypatch.setattr(drv, "_open_tab", fake_open)
+    acc = Account(id="a10", cookies={"hatch_sess": "x"})
+
+    t1 = await drv._checkout(acc)
+    t2 = await drv._checkout(acc)
+    t1.hint, t1.turns = "h1", [("user", "1")]
+    t2.hint, t2.turns = "h2", [("user", "2")]
+    await drv._checkin(t2)  # older last_used_at
+    await drv._checkin(t1)  # newer last_used_at
+
+    # Re-touch t1 so t2 stays strictly older (LRU)
+    got_t1 = await drv._checkout(acc, prefer=lambda t: t.has_state and t.hint == "h1")
+    assert got_t1 is t1
+    await drv._checkin(got_t1)
+
+    # New conversation "h3" cannot open a 3rd tab; must evict LRU (t2), keeping t1
+    evicted = await drv._checkout(acc, prefer=lambda t: t.has_state and t.hint == "h3")
+    assert evicted is t2
+    await drv._checkin(evicted)
 
 
 async def _noop() -> None:

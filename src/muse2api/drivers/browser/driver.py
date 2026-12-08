@@ -156,6 +156,8 @@ class Tab:
     turn_hashes: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     image_count: int = 0
     thread_url: str = ""
+    last_message_id: str = ""
+    last_used_at: float = 0.0
     quota_note: str = ""
     """Last ignored quota-hint snippet, so a page polled every 0.6s logs it once."""
     warm: bool = False
@@ -257,8 +259,10 @@ class BrowserDriver(MuseDriver):
 
     @staticmethod
     def _fallback_tab(idle: list[Tab]) -> Tab:
-        """Idle tab without a conversation, else the first idle tab."""
-        return next((t for t in idle if not t.has_state), idle[0])
+        """Least-recently-used idle tab without a conversation, else least-recently-used idle tab."""
+        stateless = [t for t in idle if not t.has_state]
+        pool = stateless or idle
+        return min(pool, key=lambda t: t.last_used_at)
 
     def _claim_or_plan(self, account: Account, tabs: list[Tab], limit: int,
                        prefer: Callable[[Tab], bool] | None) -> tuple[Tab | None, bool]:
@@ -270,6 +274,7 @@ class BrowserDriver(MuseDriver):
         if match is not None or (idle and not can_open):
             tab = match if match is not None else self._fallback_tab(idle)
             tab.busy = True
+            tab.last_used_at = time.monotonic()
             return tab, False
         if can_open:
             self._opening[account.id] = self._opening.get(account.id, 0) + 1
@@ -315,6 +320,7 @@ class BrowserDriver(MuseDriver):
                 self._opening[account.id] -= 1
                 if tab:
                     tab.busy = True
+                    tab.last_used_at = time.monotonic()
                     self._tabs.setdefault(account.id, []).append(tab)
                 self._tab_cond.notify_all()
         if tab is None:
@@ -327,6 +333,7 @@ class BrowserDriver(MuseDriver):
         # Free the tab before taking the lock: a request cancelled while waiting for
         # the lock (client gone) must not leave its tab marked busy for good.
         tab.busy = False
+        tab.last_used_at = time.monotonic()
         await asyncio.shield(self._notify_tabs())
         if tab.stale:
             await self._close_tab(tab)
@@ -449,6 +456,7 @@ class BrowserDriver(MuseDriver):
         tab.turn_hashes = []
         tab.image_count = 0
         tab.thread_url = ""
+        tab.last_message_id = ""
 
     @staticmethod
     def _turn_pair_text(pair: Any) -> tuple[str, str] | None:
@@ -525,11 +533,15 @@ class BrowserDriver(MuseDriver):
         tab.turn_hashes = self._restore_pair_list(hot_dict.get("turn_hashes"))
         tab.hint = hot_dict.get("hint") or None
         tab.thread_url = str(hot_dict.get("url") or "")
+        tab.last_message_id = str(hot_dict.get("last_message_id") or "")
         tab.image_count = self._parse_image_count(hot_dict)
 
-    def _save_hot(self, tab: Tab, account: Account, req: ChatRequest, url: str) -> None:
+    def _save_hot(self, tab: Tab, account: Account, req: ChatRequest, url: str,
+                  last_message_id: str = "") -> None:
         if url:
             tab.thread_url = url
+        if last_message_id:
+            tab.last_message_id = last_message_id
         hashes = turn_hashes(req.turns)
         tab.hint = req.conversation_hint
         tab.turns = req.turns
@@ -539,6 +551,7 @@ class BrowserDriver(MuseDriver):
             "hint": req.conversation_hint or "",
             "turn_hashes": [list(item) for item in hashes],
             "url": tab.thread_url,
+            "last_message_id": tab.last_message_id,
             "image_count": tab.image_count,
             "updated_at": time.time(),
         }
@@ -588,7 +601,12 @@ class BrowserDriver(MuseDriver):
             state = await self._state(tab)
         except CDPError:
             return False
-        if not (page.get("hasInput") and "Connecting..." not in (page.get("head") or "")):
+        if not (page.get("ready") and page.get("hasInput")
+                and "Connecting..." not in (page.get("head") or "")):
+            return False
+        if (tab.thread_url or tab.has_state) and (
+            (state.get("agentCount") or 0) <= 0 or not state.get("lastText")
+        ):
             return False
         return not self._chat_blocked(state)
 
@@ -656,7 +674,13 @@ class BrowserDriver(MuseDriver):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             if await tab.session.evaluate(dom.CLICK_SEND) == "clicked":
-                return
+                clear_deadline = time.monotonic() + 2.0
+                while time.monotonic() < clear_deadline:
+                    if await tab.session.evaluate(dom.INPUT_EMPTY):
+                        return
+                    await asyncio.sleep(0.1)
+                log.warning("send button click did not clear input; trying Enter fallback")
+                break
             await asyncio.sleep(0.1)
         for kind in ("keyDown", "keyUp"):
             await tab.session.send(
@@ -746,10 +770,42 @@ class BrowserDriver(MuseDriver):
         tab.warm = False
         await tab.session.send("Page.navigate", {"url": tab.thread_url})
         deadline = time.monotonic() + self.settings.page_ready_timeout
+        prev_sig: tuple[int, str, int] | None = None
+        stable = 0
         while time.monotonic() < deadline:
             await asyncio.sleep(0.25)
-            if await self._on_thread(tab):
+            href = await self._href(tab)
+            if not self._same_thread(href, tab):
+                prev_sig, stable = None, 0
+                continue
+            try:
+                page: dict[str, Any] = await tab.session.evaluate(dom.PAGE_STATE, timeout=5.0) or {}
+                if not (page.get("ready") and page.get("hasInput")
+                        and "Connecting..." not in (page.get("head") or "")):
+                    prev_sig, stable = None, 0
+                    continue
+                state = await self._state(tab)
+            except (CDPError, TimeoutError):
+                prev_sig, stable = None, 0
+                continue
+            agent_count = int(state.get("agentCount") or 0)
+            last_id = str(state.get("lastMessageId") or "")
+            last_text = str(state.get("lastText") or "")
+            if agent_count <= 0 or not last_text:
+                prev_sig, stable = None, 0
+                continue
+            if self._chat_blocked(state):
+                message = "saved conversation is blocked or full"
+                raise UpstreamTimeout(message)
+            if tab.last_message_id and last_id == tab.last_message_id:
                 return
+            sig = (agent_count, last_id, len(last_text))
+            if sig == prev_sig:
+                stable += 1
+                if stable >= 2:
+                    return
+            else:
+                prev_sig, stable = sig, 0
         message = "saved conversation did not become ready"
         raise UpstreamTimeout(message)
 
@@ -800,10 +856,10 @@ class BrowserDriver(MuseDriver):
     @staticmethod
     def _is_new_reply(st: dict[str, Any], base_count: int, base_id: str = "") -> bool:
         """True when ``st`` carries a newer assistant turn than ``(base_count, base_id)``."""
-        if (st.get("agentCount") or 0) > base_count:
-            return True
         last_id = str(st.get("lastMessageId") or "")
-        return bool(last_id and base_id and last_id != base_id)
+        if last_id and base_id:
+            return last_id != base_id
+        return (st.get("agentCount") or 0) > base_count
 
     async def _open_fresh_thread(self, tab: Tab, account: Account, hint: str) -> bool:
         """Drop any stale hot-page hint and start a thread on ``tab``.
@@ -990,7 +1046,7 @@ class BrowserDriver(MuseDriver):
         the tab's checkin via ``_finish_stream``.
         """
         base_count = base.get("agentCount", 0)
-        base_id = str(base.get("lastMessageId") or "")
+        base_id = str(base.get("lastMessageId") or "") or tab.last_message_id
         started = time.monotonic()
         last: str | None = None
         stable, got_first = 0, False
@@ -1020,6 +1076,8 @@ class BrowserDriver(MuseDriver):
                 continue
             stable += 1
             if self._stream_settled(st, stable):
+                if last_id := str(st.get("lastMessageId") or ""):
+                    tab.last_message_id = last_id
                 _prompt_debug(
                     f"reply done agent_count={st.get('agentCount')} "
                     f"bubble_index={(st.get('agentCount') or 1) - 1} "
