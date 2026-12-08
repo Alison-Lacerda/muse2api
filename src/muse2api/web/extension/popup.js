@@ -172,16 +172,27 @@ async function saveCfg(base, key, label) {
 
 // ---- cookie reading ----
 async function grabCookies() {
-  // Read all muse.ai cookies including httpOnly.
-  const all = await chrome.cookies.getAll({ domain: "muse.ai" });
-  const cookies = {}, expiresMap = {};
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const stores = await chrome.cookies.getAllCookieStores();
+  const store = tab && stores.find((s) => s.tabIds.includes(tab.id));
+  if (!store) {
+    throw new Error(
+      "Cannot identify the current window's cookie store. Open the extension from the window logged in to muse.ai (and enable 'Allow in Incognito' in chrome://extensions if using an Incognito window)."
+    );
+  }
+  const windowKind = tab.incognito ? "Incognito" : "regular";
+  const all = await chrome.cookies.getAll({
+    url: "https://muse.ai/api/session",
+    storeId: store.id,
+  });
+  const cookies = Object.create(null);
+  const expiresMap = Object.create(null);
   for (const c of all) {
-    const dom = (c.domain || "").replace(/^\./, "");
-    if (!dom.endsWith("muse.ai")) continue;
+    if (Object.prototype.hasOwnProperty.call(cookies, c.name)) continue;
     cookies[c.name] = c.value;
     if (c.expirationDate) expiresMap[c.name] = Math.floor(c.expirationDate);
   }
-  return { cookies, expires: expiresMap };
+  return { cookies, expires: expiresMap, windowKind };
 }
 
 // ---- main action ----
@@ -197,7 +208,7 @@ async function run() {
   log(s("reading"));
 
   try {
-    const { cookies, expires } = await grabCookies();
+    const { cookies, expires, windowKind } = await grabCookies();
     const names = Object.keys(cookies);
     if (!names.length) {
       log(s("noCookies"), "bad");
@@ -272,6 +283,7 @@ async function run() {
         count: added.cookie_count || names.length,
         expires: expTs ? new Date(expTs * 1000).toLocaleString() : s("unknown"),
       })
+      + `\nCookie source: current ${windowKind} window`
       + (data.warning ? s("warning", { warning: data.warning }) : ""),
       "ok"
     );
@@ -288,7 +300,7 @@ async function copyCookies() {
   log(s("reading"));
 
   try {
-    const { cookies } = await grabCookies();
+    const { cookies, windowKind } = await grabCookies();
     const names = Object.keys(cookies);
     if (!names.length) {
       log(s("noCookies"), "bad");
@@ -302,7 +314,7 @@ async function copyCookies() {
     const raw = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ");
     const line = label ? `${label} | ${raw}` : raw;
     await navigator.clipboard.writeText(line);
-    log(`\u2713 Copied ${names.length} cookies to clipboard. Paste in Dashboard -> Bulk import.`, "ok");
+    log(`\u2713 Copied ${names.length} cookies (${windowKind} window) to clipboard. Paste in Dashboard -> Bulk import.`, "ok");
   } catch (e) {
     log("Clipboard copy failed: " + (e && e.message ? e.message : String(e)), "bad");
   } finally {
