@@ -13,6 +13,8 @@ import unicodedata
 from typing import Any
 
 INPUT = "textarea"
+AGENT_ITEM = '[data-message-item="true"][data-message-role="assistant"]'
+AGENT_BODY = '[data-hatch-assistant-message-body="true"]'
 AGENT_BUBBLE = 'div[class*="hatch-agent-bubble-bg"]'
 ATTACHMENT = '[data-testid^="hatch-chat-attachment-presentation-"]'
 STOP_BUTTON = 'button[aria-label*="Stop" i]'
@@ -58,19 +60,46 @@ SOFT_NEW_THREAD = """(() => {
 FRESH_THREAD = f"""(() => {{
   const page = {PAGE_STATE};
   return page.ready && page.path === '/thread/new'
+         && document.querySelectorAll({q(AGENT_ITEM)}).length === 0
          && document.querySelectorAll({q(AGENT_BUBBLE)}).length === 0;
 }})()"""
 
 # Snapshot of the conversation used to detect new output after sending.
+# muse.ai virtualises off-screen message bodies (`hatch-agent-bubble-bg` stays
+# mounted only for the ~4 most recent replies), while `[data-message-item]`
+# wrappers keep the true assistant count and unique `data-message-id`.
 CHAT_STATE = f"""(() => {{
   const scrollers = [...document.querySelectorAll('*')].filter(e => {{
     const s = getComputedStyle(e);
     return (s.overflowY === 'auto' || s.overflowY === 'scroll') && e.scrollHeight > e.clientHeight + 50;
   }});
   scrollers.forEach(e => {{ e.scrollTop = e.scrollHeight; }});
+  const items = [...document.querySelectorAll({q(AGENT_ITEM)})];
   const bubbles = [...document.querySelectorAll({q(AGENT_BUBBLE)})];
-  const last = bubbles.length ? (bubbles[bubbles.length - 1].innerText || '').trim() : '';
-  const lastHtml = bubbles.length ? (bubbles[bubbles.length - 1].innerHTML || '') : '';
+  let agentCount = bubbles.length;
+  let lastMessageId = '';
+  let last = '';
+  let lastHtml = '';
+  if (items.length > 0) {{
+    agentCount = items.length;
+    const lastItem = items[items.length - 1];
+    lastMessageId = lastItem.getAttribute('data-message-id')
+      || lastItem.getAttribute('data-message-turn-id') || '';
+    const itemBubbles = [...lastItem.querySelectorAll({q(AGENT_BUBBLE)})];
+    if (itemBubbles.length > 0) {{
+      last = itemBubbles.map(b => (b.innerText || '').trim()).filter(Boolean).join('\\n\\n');
+      lastHtml = itemBubbles.map(b => b.innerHTML || '').filter(Boolean).join('\\n\\n');
+    }} else {{
+      const bodyEl = lastItem.querySelector({q(AGENT_BODY)});
+      if (bodyEl) {{
+        last = (bodyEl.innerText || '').trim();
+        lastHtml = bodyEl.innerHTML || '';
+      }}
+    }}
+  }} else if (bubbles.length > 0) {{
+    last = (bubbles[bubbles.length - 1].innerText || '').trim();
+    lastHtml = bubbles[bubbles.length - 1].innerHTML || '';
+  }}
   const atts = [...document.querySelectorAll({q(ATTACHMENT)})].map(a => {{
     const v = a.querySelector('video'), i = a.querySelector('img');
     const m = v || i;
@@ -83,7 +112,7 @@ CHAT_STATE = f"""(() => {{
     }};
   }});
   const tail = document.body ? document.body.innerText.slice(-600) : '';
-  return {{ agentCount: bubbles.length, lastText: last, lastHtml,
+  return {{ agentCount, lastMessageId, lastText: last, lastHtml,
             generating: !!document.querySelector({q(STOP_BUTTON)}),
             approval: !!document.querySelector({q(APPROVAL_CARD)}),
             attachments: atts, tail }};
@@ -111,8 +140,9 @@ DENY_APPROVALS = f"""(() => {{
 # bubble for every candidate URL (anchor hrefs, media element srcs incl. blob:,
 # and bare URLs in the text) and returns the bubble HTML for diagnostics.
 LAST_BUBBLE_MEDIA = f"""(() => {{
+  const items = [...document.querySelectorAll({q(AGENT_ITEM)})];
   const bubbles = [...document.querySelectorAll({q(AGENT_BUBBLE)})];
-  const b = bubbles.length ? bubbles[bubbles.length - 1] : null;
+  const b = items.length ? items[items.length - 1] : (bubbles.length ? bubbles[bubbles.length - 1] : null);
   if (!b) return {{ links: [], html: '' }};
   const urls = [];
   const push = (u) => {{ if (u && !urls.includes(u)) urls.push(u); }};

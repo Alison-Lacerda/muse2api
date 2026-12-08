@@ -95,8 +95,8 @@ def format_tools_prompt(tools: list[dict[str, Any]]) -> str:
         "```json",
         '{"tool_calls": [{"name": "<tool_name>", "arguments": {<arguments>}}]}',
         "```",
-        ("4. The client runs the tool and returns its output in a `[Tool Output]` "
-         "block; base your answer on that output."),
+        ("4. The client runs the tool and returns its output in a `[Tool Result]` "
+         "block (with `[Tool Output (<tool>)]`); base your answer on that output."),
         "5. When all needed information is already in context, answer directly.",
     ])
     return "\n".join(lines)

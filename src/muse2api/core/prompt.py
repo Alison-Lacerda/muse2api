@@ -159,12 +159,12 @@ def followup_text(
     return "\n\n".join(text for _, text in extra) or None
 
 
-def _is_verbatim_single_turn(turns: list[tuple[str, str]], tool_section: str) -> bool:
-    """A lone user turn without tools or workspace context is sent verbatim."""
+def _is_verbatim_single_turn(turns: list[tuple[str, str]], *, has_tools: bool) -> bool:
+    """A lone user turn without tools is sent verbatim."""
     return (
         len(turns) == 1
         and turns[0][0] == "user"
-        and not tool_section
+        and not has_tools
     )
 
 
@@ -211,12 +211,9 @@ def _extract_embedded_system_blocks(text: str) -> tuple[list[str], str]:
     return extracted, "".join(kept).strip()
 
 
-def _render_blocks(turns: list[tuple[str, str]], tool_section: str) -> list[str]:
+def _render_blocks(turns: list[tuple[str, str]]) -> list[str]:
     """Render the full multi-turn prompt block list."""
     blocks: list[str] = []
-    if tool_section:
-        blocks.append(f"[System]\n{tool_section}")
-
     for role, text in turns:
         label = ROLE_LABELS.get(role, role.title())
         blocks.append(f"[{label}]\n{text}")
@@ -265,15 +262,17 @@ def flatten_messages(
                 rest.append((role, cleaned))
         else:
             rest.append((role, text))
+    if tool_section:
+        system.append(tool_section)
     instructions = ""
     if system:
         instructions = "<system_instructions>\n" + "\n\n".join(system) + "\n</system_instructions>"
 
-    if not rest and not tool_section:
+    if not rest:
         return FlatPrompt(text=instructions, images=images)
 
-    if _is_verbatim_single_turn(rest, tool_section):
+    if _is_verbatim_single_turn(rest, has_tools=bool(tool_section)):
         body = rest[0][1]
     else:
-        body = "\n\n".join(_render_blocks(rest, tool_section))
+        body = "\n\n".join(_render_blocks(rest))
     return FlatPrompt(text=f"{instructions}\n\n{body}" if instructions else body, images=images)

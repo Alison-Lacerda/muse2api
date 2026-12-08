@@ -785,16 +785,31 @@ class BrowserDriver(MuseDriver):
         # would share one thread. Prefer a fresh/stateless tab instead.
         return await self._checkout(account, prefer=lambda t: not t.has_state)
 
-    async def _open_fresh_thread(self, tab: Tab, account: Account, hint: str) -> bool:
-        """Drop any stale hot-page hint and start a thread on ``tab``.
-
-        True when a new thread was navigated to (not a warm one)."""
+    @staticmethod
+    def _evict_saved_hot(account: Account, hint: str | None) -> None:
+        """Drop any persisted hot-page entry for ``hint`` so retries start clean."""
+        if not hint:
+            return
         saved = account.meta.get("hot_page")
         if isinstance(saved, dict) and (cast(dict[str, Any], saved).get("hint") or "") == hint:
             account.meta.pop("hot_page", None)
         pages = account.meta.get("hot_pages")
-        if hint and isinstance(pages, dict):
+        if isinstance(pages, dict):
             cast(dict[str, Any], pages).pop(hint, None)
+
+    @staticmethod
+    def _is_new_reply(st: dict[str, Any], base_count: int, base_id: str = "") -> bool:
+        """True when ``st`` carries a newer assistant turn than ``(base_count, base_id)``."""
+        if (st.get("agentCount") or 0) > base_count:
+            return True
+        last_id = str(st.get("lastMessageId") or "")
+        return bool(last_id and base_id and last_id != base_id)
+
+    async def _open_fresh_thread(self, tab: Tab, account: Account, hint: str) -> bool:
+        """Drop any stale hot-page hint and start a thread on ``tab``.
+
+        True when a new thread was navigated to (not a warm one)."""
+        self._evict_saved_hot(account, hint)
         if tab.warm:
             log.info("using a warm thread")
             _prompt_debug("thread=warm (started thread, warm-up history only)")
@@ -897,11 +912,13 @@ class BrowserDriver(MuseDriver):
             await self._attach(tab, images)
             await self._send(tab, prompt)
         except CDPError as exc:
+            self._evict_saved_hot(account, hint)
             await self._close_tab(tab)
             await self._checkin(tab)
             message = f"browser error: {exc}"
             raise UpstreamError(message) from exc
         except BaseException:
+            self._evict_saved_hot(account, hint)
             self._forget(tab)
             await self._checkin(tab)
             raise
@@ -948,6 +965,7 @@ class BrowserDriver(MuseDriver):
             else:
                 log.info("reply finished but the thread url was not ready yet")
         else:
+            self._evict_saved_hot(account, req.conversation_hint)
             self._forget(tab)
         await self._checkin(tab)
         self.prewarm(account)
@@ -972,6 +990,7 @@ class BrowserDriver(MuseDriver):
         the tab's checkin via ``_finish_stream``.
         """
         base_count = base.get("agentCount", 0)
+        base_id = str(base.get("lastMessageId") or "")
         started = time.monotonic()
         last: str | None = None
         stable, got_first = 0, False
@@ -988,7 +1007,7 @@ class BrowserDriver(MuseDriver):
             text = st.get("lastText", "")
             # Only a NEW bubble counts: a text change in an existing bubble
             # is the previous reply still rendering, never this request's.
-            is_new = st.get("agentCount", 0) > base_count
+            is_new = self._is_new_reply(st, base_count, base_id)
             if is_new and not got_first:
                 await self._reject_previous_thread(tab, base)
             if not is_new or not text:
@@ -1129,7 +1148,9 @@ class BrowserDriver(MuseDriver):
 
     async def _warm_up(self, tab: Tab) -> None:
         await self._new_thread(tab)
-        base = (await self._state(tab)).get("agentCount", 0)
+        base_state = await self._state(tab)
+        base = base_state.get("agentCount", 0)
+        base_id = str(base_state.get("lastMessageId") or "")
         await self._send(tab, self.settings.warm_prompt)
         deadline = time.monotonic() + self._WARM_REPLY_TIMEOUT
         last, stable = None, 0
@@ -1140,7 +1161,7 @@ class BrowserDriver(MuseDriver):
                 await self._deny_approvals(tab)
                 continue
             text = st.get("lastText", "")
-            if st.get("agentCount", 0) <= base or not text:
+            if not self._is_new_reply(st, base, base_id) or not text:
                 continue
             if text != last:
                 last, stable = text, 0
@@ -1201,7 +1222,7 @@ class BrowserDriver(MuseDriver):
                                 ctx: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
         """Wait out text-only replies; ask once, then probe links or refuse."""
         text = st.get("lastText", "")
-        if not (st.get("agentCount", 0) > ctx["base_count"] and text
+        if not (self._is_new_reply(st, ctx["base_count"], ctx.get("base_id", "")) and text
                 and not st.get("generating")):
             ctx["text_done_at"] = None
             return "continue", None
@@ -1215,6 +1236,7 @@ class BrowserDriver(MuseDriver):
             ctx["asked"] = True
             ctx["text_done_at"] = None
             ctx["base_count"] = st.get("agentCount", 0)
+            ctx["base_id"] = str(st.get("lastMessageId") or "")
             return "continue", None
         if action == "link":
             return "link", {"src": payload, "kind": kind}
@@ -1265,6 +1287,7 @@ class BrowserDriver(MuseDriver):
         ctx: dict[str, Any] = {
             "base_atts": len(base.get("attachments", [])),
             "base_count": base.get("agentCount", 0),
+            "base_id": str(base.get("lastMessageId") or ""),
             "grace": self._MEDIA_GRACE.get(kind, 8.0),
             "denied": False,
             "asked": False,

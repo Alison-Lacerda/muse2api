@@ -504,6 +504,99 @@ async def test_reopen_timeout_falls_back_to_fresh_thread(fast_driver, monkeypatc
     assert sent == ["FULL-RECOVERY"]
 
 
+async def test_virtualized_dom_detects_new_reply_by_message_id_when_count_flat(fast_driver, monkeypatch):
+    """When muse.ai virtualises off-screen bubbles (agentCount stays 4 or shrinks),
+    a new data-message-id still delivers the new reply without leaking the old one."""
+    drv, _ = fast_driver
+    acc = Account(id="a5", cookies={"hatch_sess": "x"})
+    tab = await drv._checkout(acc)
+
+    base = {
+        "agentCount": 4,
+        "lastMessageId": "assistant-msg-004",
+        "lastText": "OLD REPLY",
+        "generating": False,
+    }
+    snapshots = iter([
+        # Still showing previous message while request starts
+        {"agentCount": 4, "lastMessageId": "assistant-msg-004", "lastText": "OLD REPLY", "generating": True},
+        # New message item mounted, thinking indicator only (no bubble text yet), count even shrank to 3
+        {"agentCount": 3, "lastMessageId": "assistant-msg-005", "lastText": "", "generating": True},
+        # Streaming new reply while virtualised count stays capped at 4
+        {"agentCount": 4, "lastMessageId": "assistant-msg-005", "lastText": "NEW ", "generating": True},
+        {"agentCount": 4, "lastMessageId": "assistant-msg-005", "lastText": "NEW REPLY", "generating": False},
+        {"agentCount": 4, "lastMessageId": "assistant-msg-005", "lastText": "NEW REPLY", "generating": False},
+        {"agentCount": 4, "lastMessageId": "assistant-msg-005", "lastText": "NEW REPLY", "generating": False},
+        {"agentCount": 4, "lastMessageId": "assistant-msg-005", "lastText": "NEW REPLY", "generating": False},
+    ])
+    last_snap = {"agentCount": 4, "lastMessageId": "assistant-msg-005", "lastText": "NEW REPLY", "generating": False}
+
+    async def fake_state(t: _Tab) -> dict[str, Any]:
+        return next(snapshots, last_snap)
+
+    monkeypatch.setattr(drv, "_state", fake_state)
+    req = ChatRequest(prompt="follow", model="muse-chat", timeout=5.0, first_token_timeout=2.0)
+    chunks = [snap async for snap in drv._poll_reply(tab, base, req)]
+    assert chunks[-1] == "NEW REPLY"
+    assert all("OLD" not in c for c in chunks)
+    await drv._checkin(tab)
+
+
+async def test_failed_stream_evicts_hot_page_so_retry_starts_fresh(fast_driver, monkeypatch):
+    """A 504 timeout during chat_stream must evict hot_pages[hint] so OpenCode retries
+    on a clean fresh thread instead of looping forever on the poisoned thread."""
+    drv, _ = fast_driver
+    acc = Account(id="a6", cookies={"hatch_sess": "x"})
+    tab = await drv._checkout(acc)
+    t1 = message_turns([{"role": "user", "content": "turn 1"}])
+    req1 = ChatRequest(prompt="FULL-1", model="muse-chat", conversation_hint="k:stuck", turns=t1)
+    drv._save_hot(tab, acc, req1, "https://muse.ai/thread/stuck-thread")
+    await drv._checkin(tab)
+
+    assert "k:stuck" in acc.meta["hot_pages"]
+
+    async def fake_begin(account: Account, req: ChatRequest):
+        t = await drv._checkout(account)
+        return t, {"agentCount": 4, "lastMessageId": "assistant-msg-4", "lastText": "prev"}
+
+    async def timeout_poll(t: _Tab, base: dict[str, Any], req: ChatRequest):
+        raise UpstreamTimeout("no first token from assistant")
+        yield ""  # pragma: no cover
+
+    monkeypatch.setattr(drv, "_begin_chat", fake_begin)
+    monkeypatch.setattr(drv, "_poll_reply", timeout_poll)
+
+    t2 = message_turns([
+        {"role": "user", "content": "turn 1"},
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "turn 2"},
+    ])
+    req2 = ChatRequest(prompt="FULL-2", model="muse-chat", conversation_hint="k:stuck", turns=t2)
+    with pytest.raises(UpstreamTimeout):
+        _ = [delta async for delta in drv.chat_stream(acc, req2)]
+
+    assert "k:stuck" not in acc.meta.get("hot_pages", {})
+    assert acc.meta.get("hot_page") is None
+
+
+def test_tools_prompt_folded_into_system_instructions_with_tool_result_label():
+    tools = [{
+        "type": "function",
+        "function": {"name": "read", "description": "Read a file"},
+    }]
+    flat = flatten_messages([
+        {"role": "system", "content": "Base harness rules."},
+        {"role": "user", "content": "Olá, Muse!"},
+    ], tools=tools)
+    assert flat.text.startswith("<system_instructions>\n")
+    sys_part, body = flat.text.split("</system_instructions>", 1)
+    assert "[Available Tools]" in sys_part
+    assert "[Tool Calling Instructions]" in sys_part
+    assert "`[Tool Result]`" in sys_part
+    assert "[System]" not in body
+    assert "[User]\nOlá, Muse!" in body
+
+
 async def _noop() -> None:
     return None
 
