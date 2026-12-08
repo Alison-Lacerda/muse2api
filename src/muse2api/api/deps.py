@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
+import json
 
 from fastapi import Request
 
@@ -60,12 +62,57 @@ def require_api_key(request: Request) -> None:
     raise Unauthorized(_INVALID_OR_MISSING_API_KEY)
 
 
-def conversation_key(request: Request, user: str | None) -> str | None:
+_SESSION_HEADERS = ("x-session-id", "x-opencode-session", "x-conversation-id")
+
+
+def _anchor_turns(turns: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Leading system/developer turns up to and including the first non-system turn."""
+    anchor: list[tuple[str, str]] = []
+    for role, text in turns:
+        anchor.append((role, text))
+        if role not in ("system", "developer"):
+            break
+    return anchor
+
+
+def _auto_conversation_id(model: str, turns: list[tuple[str, str]]) -> str | None:
+    anchor = _anchor_turns(turns)
+    if not anchor:
+        return None
+    payload = json.dumps(
+        {"model": model, "anchor": anchor},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return f"auto:{digest[:24]}"
+
+
+def conversation_key(
+    request: Request,
+    user: str | None,
+    *,
+    model: str = "",
+    turns: list[tuple[str, str]] | None = None,
+    prompt_cache_key: str | None = None,
+) -> str | None:
     """The browser driver continues a muse.ai thread only for a non-empty key. Scoping
     ``user`` by the API key keeps two keys that send the same ``user`` apart."""
-    if not user:
-        return None
-    return f"{getattr(request.state, 'key_id', '')}:{user}"
+    key_id = getattr(request.state, "key_id", "")
+    explicit = (user or "").strip() or (prompt_cache_key or "").strip()
+    if not explicit:
+        for header in _SESSION_HEADERS:
+            val = request.headers.get(header, "").strip()
+            if val:
+                explicit = val
+                break
+    if explicit:
+        return f"{key_id}:{explicit}"
+    if turns and get_services(request).settings.auto_conversation_key:
+        auto_id = _auto_conversation_id(model, turns)
+        if auto_id:
+            return f"{key_id}:{auto_id}"
+    return None
 
 
 def require_admin_key(request: Request) -> None:

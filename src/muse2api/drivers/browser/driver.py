@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 from ...accounts.model import Account
 from ...config import Settings
-from ...core.prompt import followup_text
+from ...core.prompt import followup_text, turn_hashes
 from ...errors import (
     Muse2APIError,
     UpstreamAuthError,
@@ -74,6 +74,7 @@ STABLE_POLLS_DONE = 4
 STABLE_POLLS_FORCE = 40
 # Past this many assistant bubbles the page gets slow and a new thread is cheaper.
 HOT_BUBBLE_LIMIT = 16
+MAX_HOT_PAGES = 30
 # A new thread often shows "Connecting..." for 10-30s and then answers normally.
 STALL_GIVE_UP = 45.0
 QUOTA_CACHE_SECONDS = 1800.0
@@ -152,6 +153,7 @@ class Tab:
     session: CDPSession
     hint: str | None = None
     turns: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    turn_hashes: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     image_count: int = 0
     thread_url: str = ""
     quota_note: str = ""
@@ -165,7 +167,7 @@ class Tab:
 
     @property
     def has_state(self) -> bool:
-        return bool(self.turns or self.thread_url)
+        return bool(self.turns or self.turn_hashes or self.thread_url)
 
 
 _Tab = Tab
@@ -444,6 +446,7 @@ class BrowserDriver(MuseDriver):
         tab.warm = False
         tab.hint = None
         tab.turns = []
+        tab.turn_hashes = []
         tab.image_count = 0
         tab.thread_url = ""
 
@@ -457,15 +460,22 @@ class BrowserDriver(MuseDriver):
         return str(first), str(second)
 
     @staticmethod
-    def _restore_turns(hot: dict[str, Any]) -> list[tuple[str, str]]:
-        """Rebuild the saved turn list from a hot-page record."""
-        turns: list[tuple[str, str]] = []
-        for item in cast(list[Any], hot.get("turns") or []):
+    def _restore_pair_list(raw: Any) -> list[tuple[str, str]]:
+        """Rebuild a saved list of (role, text_or_hash) pairs."""
+        pairs: list[tuple[str, str]] = []
+        if not isinstance(raw, list):
+            return pairs
+        for item in cast(list[Any], raw):
             if isinstance(item, (list, tuple)):
                 converted = BrowserDriver._turn_pair_text(item)
                 if converted is not None:
-                    turns.append(converted)
-        return turns
+                    pairs.append(converted)
+        return pairs
+
+    @staticmethod
+    def _restore_turns(hot: dict[str, Any]) -> list[tuple[str, str]]:
+        """Rebuild the saved turn list from a hot-page record."""
+        return BrowserDriver._restore_pair_list(hot.get("turns"))
 
     @staticmethod
     def _parse_image_count(hot: dict[str, Any]) -> int:
@@ -474,15 +484,45 @@ class BrowserDriver(MuseDriver):
         except (TypeError, ValueError):
             return 0
 
-    def _load_hot(self, tab: Tab, account: Account) -> None:
-        """Restore the last conversation after a restart or a new browser tab."""
-        if tab.turns or tab.thread_url:
-            return
+    @staticmethod
+    def _saved_hot_for_hint(account: Account, hint: str) -> dict[str, Any] | None:
+        if not hint:
+            return None
+        pages = account.meta.get("hot_pages")
+        if isinstance(pages, dict):
+            entry = cast(dict[str, Any], pages).get(hint)
+            if isinstance(entry, dict):
+                return cast(dict[str, Any], entry)
         hot = account.meta.get("hot_page")
-        if not isinstance(hot, dict):
+        if isinstance(hot, dict):
+            hot_dict = cast(dict[str, Any], hot)
+            if (hot_dict.get("hint") or "") == hint:
+                return hot_dict
+        return None
+
+    def _saved_matches_request(self, saved: dict[str, Any], req: ChatRequest) -> bool:
+        if not saved.get("url"):
+            return False
+        if len(req.images) < self._parse_image_count(saved):
+            return False
+        turns = self._restore_turns(saved)
+        if turns:
+            return bool(followup_text(turns, req.turns))
+        hashes = self._restore_pair_list(saved.get("turn_hashes"))
+        if hashes:
+            return bool(followup_text(hashes, req.turns, previous_hashed=True))
+        return False
+
+    def _load_hot(self, tab: Tab, account: Account, hint: str = "") -> None:
+        """Restore the saved conversation for ``hint`` after a restart or tab switch."""
+        if not hint or tab.turns or tab.turn_hashes or tab.thread_url:
             return
-        hot_dict = cast(dict[str, Any], hot)
+        hot_dict = self._saved_hot_for_hint(account, hint)
+        if hot_dict is None:
+            return
+        tab.warm = False
         tab.turns = self._restore_turns(hot_dict)
+        tab.turn_hashes = self._restore_pair_list(hot_dict.get("turn_hashes"))
         tab.hint = hot_dict.get("hint") or None
         tab.thread_url = str(hot_dict.get("url") or "")
         tab.image_count = self._parse_image_count(hot_dict)
@@ -490,15 +530,31 @@ class BrowserDriver(MuseDriver):
     def _save_hot(self, tab: Tab, account: Account, req: ChatRequest, url: str) -> None:
         if url:
             tab.thread_url = url
+        hashes = turn_hashes(req.turns)
         tab.hint = req.conversation_hint
         tab.turns = req.turns
+        tab.turn_hashes = hashes
         tab.image_count = len(req.images)
-        account.meta["hot_page"] = {
+        record: dict[str, Any] = {
             "hint": req.conversation_hint or "",
-            "turns": [list(turn) for turn in req.turns],
+            "turn_hashes": [list(item) for item in hashes],
             "url": tab.thread_url,
             "image_count": tab.image_count,
+            "updated_at": time.time(),
         }
+        account.meta["hot_page"] = record
+        if req.conversation_hint:
+            raw_pages = account.meta.get("hot_pages")
+            pages = dict(cast(dict[str, Any], raw_pages)) if isinstance(raw_pages, dict) else {}
+            pages[req.conversation_hint] = record
+            if len(pages) > MAX_HOT_PAGES:
+                by_age = sorted(
+                    pages.items(),
+                    key=lambda kv: float(kv[1].get("updated_at") or 0.0) if isinstance(kv[1], dict) else 0.0,
+                )
+                for old_key, _ in by_age[: len(pages) - MAX_HOT_PAGES]:
+                    pages.pop(old_key, None)
+            account.meta["hot_pages"] = pages
 
     async def _href(self, tab: Tab) -> str:
         try:
@@ -520,7 +576,7 @@ class BrowserDriver(MuseDriver):
             return True
         if any(hint in state.get("tail", "") for hint in dom.STALL_HINTS):
             return True
-        return (state.get("agentCount") or 0) >= HOT_BUBBLE_LIMIT
+        return (state.get("agentCount") or 0) >= self.settings.hot_bubble_limit
 
     async def _on_thread(self, tab: Tab) -> bool:
         """The open page is the saved conversation and can take another message."""
@@ -701,14 +757,29 @@ class BrowserDriver(MuseDriver):
         """Select a tab for the request: named conversations reuse their tab."""
         hint = req.conversation_hint or ""
         if hint:
-            # A named conversation reuses the tab already holding it; a new one takes
-            # a warm thread rather than opening a cold tab.
+            # A named conversation reuses the tab already holding it; a saved
+            # thread reopens on a cold stateless tab without burning a warm one;
+            # a brand-new conversation takes a warm thread when available.
             def owned(t: Tab) -> bool:
                 return t.has_state and (t.hint or "") == hint
 
+            def cold_stateless(t: Tab) -> bool:
+                return not t.has_state and not t.warm
+
+            def warm_or_owned(t: Tab) -> bool:
+                return owned(t) or t.warm
+
             has_own = any(owned(t) for t in self._tabs.get(account.id, []))
-            return await self._checkout(
-                account, prefer=owned if has_own else (lambda t: owned(t) or t.warm))
+            if has_own:
+                prefer = owned
+            else:
+                saved = self._saved_hot_for_hint(account, hint)
+                prefer = (
+                    cold_stateless
+                    if saved is not None and self._saved_matches_request(saved, req)
+                    else warm_or_owned
+                )
+            return await self._checkout(account, prefer=prefer)
         # No identity (no `user` field): never latch onto a tab another
         # anonymous request was using, or two clients without `user`
         # would share one thread. Prefer a fresh/stateless tab instead.
@@ -721,6 +792,9 @@ class BrowserDriver(MuseDriver):
         saved = account.meta.get("hot_page")
         if isinstance(saved, dict) and (cast(dict[str, Any], saved).get("hint") or "") == hint:
             account.meta.pop("hot_page", None)
+        pages = account.meta.get("hot_pages")
+        if hint and isinstance(pages, dict):
+            cast(dict[str, Any], pages).pop(hint, None)
         if tab.warm:
             log.info("using a warm thread")
             _prompt_debug("thread=warm (started thread, warm-up history only)")
@@ -738,9 +812,16 @@ class BrowserDriver(MuseDriver):
         if await self._on_thread(tab) or await self._live_continuation(tab):
             log.info("reusing hot page %s", tab.thread_url or "open page")
             return follow, images[tab.image_count:]
+        if self._same_thread(await self._href(tab), tab):
+            log.info("hot page %s is blocked or full; rolling over to a fresh thread", tab.thread_url)
+            return None
         if tab.thread_url:
             log.info("reopening %s", tab.thread_url)
-            await self._open_saved(tab)
+            try:
+                await self._open_saved(tab)
+            except UpstreamTimeout:
+                log.warning("reopening %s timed out; rolling over to a fresh thread", tab.thread_url)
+                return None
             return follow, images[tab.image_count:]
         return None
 
@@ -748,9 +829,12 @@ class BrowserDriver(MuseDriver):
                             ) -> tuple[str, list[InputImage]] | None:
         """Attempt to continue the saved conversation; None when a fresh thread is needed."""
         same_owner = bool(hint) and (tab.hint or "") == hint
-        if not (tab.turns and same_owner):
+        if not ((tab.turns or tab.turn_hashes) and same_owner):
             return None
-        follow = followup_text(tab.turns, req.turns)
+        if tab.turns:
+            follow = followup_text(tab.turns, req.turns)
+        else:
+            follow = followup_text(tab.turn_hashes, req.turns, previous_hashed=True)
         if not (follow and len(req.images) >= tab.image_count):
             return None
         if not (tab.thread_url or await self._live_continuation(tab)):
@@ -762,10 +846,16 @@ class BrowserDriver(MuseDriver):
         """Decide whether to continue the tab's thread or open a fresh one.
 
         The flag is True when a new thread was navigated to."""
-        # The saved conversation (restored after a restart) may only go into a
-        # tab while no other tab of the account already holds a conversation.
-        if hint and not any(t.has_state for t in self._tabs.get(account.id, []) if t is not tab):
-            self._load_hot(tab, account)
+        if hint and (tab.hint or "") != hint and not any(
+            t.has_state and (t.hint or "") == hint
+            for t in self._tabs.get(account.id, [])
+            if t is not tab
+        ):
+            saved = self._saved_hot_for_hint(account, hint)
+            if saved is not None and self._saved_matches_request(saved, req):
+                if tab.has_state:
+                    self._forget(tab)
+                self._load_hot(tab, account, hint)
         continued = await self._try_continue(tab, req, hint)
         if continued is not None:
             return (*continued, False)

@@ -69,6 +69,18 @@ class Settings(BaseSettings):
         "Needs MUSE2API_ACCOUNT_MAX_CONCURRENCY of at least 2; 0 disables.",
     )
     warm_prompt: str = Field(default="Hi", description="Message that starts a warm thread.")
+    auto_conversation_key: bool = Field(
+        default=False,
+        description="Derive a deterministic per-API-key conversation key from the initial "
+        "message prefix when the client omits 'user' and session headers, so follow-up "
+        "turns continue on the same muse.ai thread.",
+    )
+    hot_bubble_limit: int = Field(
+        default=16,
+        ge=1,
+        description="Maximum assistant bubbles on one muse.ai thread before rolling over "
+        "to a fresh thread.",
+    )
 
     # --- timeouts (seconds) ---
     chat_timeout: float = 300.0

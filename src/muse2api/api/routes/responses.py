@@ -225,14 +225,24 @@ async def _build_response_chat(
     """Assemble the upstream ChatRequest plus a cancellation event."""
     images = [InputImage(*(await load_image_ref(ref))) for ref in flat.images]
     cancel = asyncio.Event()
+    model_id = resolve_model(body.model, "chat").id
+    turns = message_turns(_to_messages(body))
+    raw_cache_key = (body.model_extra or {}).get("prompt_cache_key")
+    cache_key = raw_cache_key if isinstance(raw_cache_key, str) else None
     req = ChatRequest(
         prompt=flat.text,
-        model=resolve_model(body.model, "chat").id,
+        model=model_id,
         images=images,
         timeout=svc.settings.chat_timeout,
         first_token_timeout=svc.settings.first_token_timeout,
-        conversation_hint=conversation_key(request, body.user),
-        turns=message_turns(_to_messages(body)),
+        conversation_hint=conversation_key(
+            request,
+            body.user,
+            model=model_id,
+            turns=turns,
+            prompt_cache_key=cache_key,
+        ),
+        turns=turns,
         cancel=cancel,
     )
     return req, cancel

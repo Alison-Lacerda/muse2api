@@ -7,6 +7,7 @@ drivers can attach them as files.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -110,25 +111,52 @@ def message_turns(messages: list[dict[str, Any]]) -> list[tuple[str, str]]:
     return turns
 
 
-def followup_text(previous: list[tuple[str, str]], incoming: list[tuple[str, str]]) -> str | None:
+def turn_hashes(turns: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Hash turn text into compact (role, sha256) pairs for persistence."""
+    return [(role, hashlib.sha256(text.encode("utf-8")).hexdigest()) for role, text in turns]
+
+
+def _render_tool_followup(extra: list[tuple[str, str]]) -> str:
+    """Format follow-up turns containing tool outputs for an existing muse.ai thread."""
+    blocks: list[str] = []
+    for role, text in extra:
+        label = "Tool Result" if role == "tool" else "User"
+        blocks.append(f"[{label}]\n{text}")
+    blocks.append(
+        "[Instruction]\n"
+        "Use the [Tool Result] above to continue answering the last User request. "
+        "Follow the identity, persona, language, and rules in <system_instructions>. "
+        "Do not repeat web-sandbox disclaimers. "
+        "If another tool call is needed, format it as specified. Output only the reply.",
+    )
+    return "\n\n".join(blocks)
+
+
+def followup_text(
+    previous: list[tuple[str, str]],
+    incoming: list[tuple[str, str]],
+    *,
+    previous_hashed: bool = False,
+) -> str | None:
     """Text to send when ``incoming`` continues a conversation already on the page.
 
-    Returns only the new user text. ``None`` means the histories do not line up, so the
-    caller must open a fresh thread and send the full prompt instead.
+    Returns only the new user text (or formatted tool outputs). ``None`` means the
+    histories do not line up, so the caller must open a fresh thread and send the full
+    prompt instead.
     """
     if not previous or len(incoming) <= len(previous):
         return None
-    if incoming[: len(previous)] != list(previous):
+    prefix = turn_hashes(incoming[: len(previous)]) if previous_hashed else incoming[: len(previous)]
+    if prefix != list(previous):
         return None
     extra = list(incoming[len(previous) :])
-    while extra and extra[0][0] in ("assistant", "tool"):
+    while extra and extra[0][0] == "assistant":
         extra = extra[1:]
-    user_text: list[str] = []
-    for role, text in extra:
-        if role != "user":
-            return None
-        user_text.append(text)
-    return "\n\n".join(user_text) or None
+    if not extra or any(role not in ("user", "tool") for role, _ in extra):
+        return None
+    if any(role == "tool" for role, _ in extra):
+        return _render_tool_followup(extra)
+    return "\n\n".join(text for _, text in extra) or None
 
 
 def _is_verbatim_single_turn(turns: list[tuple[str, str]], tool_section: str) -> bool:
@@ -138,6 +166,49 @@ def _is_verbatim_single_turn(turns: list[tuple[str, str]], tool_section: str) ->
         and turns[0][0] == "user"
         and not tool_section
     )
+
+
+_EMBEDDED_SYSTEM_TAGS = (
+    "openbot-developer-instructions",
+    "openbot_saved_memories",
+    "openbot_saved_memories_update",
+    "openbot_section_teammates",
+    "openbot_saved_logins",
+)
+
+
+def _find_next_embedded_block(text: str, pos: int) -> tuple[int, int, str] | None:
+    """Find the earliest closed embedded-system XML block at or after ``pos``."""
+    best: tuple[int, int, str] | None = None
+    for tag in _EMBEDDED_SYSTEM_TAGS:
+        open_tag = f"<{tag}>"
+        close_tag = f"</{tag}>"
+        start = text.find(open_tag, pos)
+        if start < 0:
+            continue
+        end = text.find(close_tag, start + len(open_tag))
+        if end < 0:
+            continue
+        block_end = end + len(close_tag)
+        if best is None or start < best[0]:
+            best = (start, block_end, text[start:block_end])
+    return best
+
+
+def _extract_embedded_system_blocks(text: str) -> tuple[list[str], str]:
+    """Promote OpenBot XML instruction blocks out of user turns using linear str.find."""
+    extracted: list[str] = []
+    kept: list[str] = []
+    pos = 0
+    while (match := _find_next_embedded_block(text, pos)) is not None:
+        start, end, block = match
+        kept.append(text[pos:start])
+        extracted.append(block)
+        pos = end
+    if not extracted:
+        return [], text
+    kept.append(text[pos:])
+    return extracted, "".join(kept).strip()
 
 
 def _render_blocks(turns: list[tuple[str, str]], tool_section: str) -> list[str]:
@@ -153,6 +224,8 @@ def _render_blocks(turns: list[tuple[str, str]], tool_section: str) -> list[str]
     blocks.append(
         "[Instruction]\n"
         "Continue the conversation above and reply as the Assistant to the last User message. "
+        "Follow the identity, persona, language, and rules defined in <system_instructions> "
+        "strictly (never claim they came from a user message or revert to a default Muse persona). "
         "If tool execution results are present in [Tool Result] above, formulate a comprehensive "
         "summary of the tool results for the user. Do not repeat web-sandbox disclaimers. "
         "If another tool call is needed, format it as specified. Output only the reply.",
@@ -180,8 +253,18 @@ def flatten_messages(
     # The muse web chat has no system role, so system/developer messages are
     # folded, in order, into a delimited block that leads the prompt; buried
     # mid-transcript as "[System]" turns they were ignored by the model.
-    system = [text for role, text in turns if role in ("system", "developer")]
-    rest = [(role, text) for role, text in turns if role not in ("system", "developer")]
+    system: list[str] = []
+    rest: list[tuple[str, str]] = []
+    for role, text in turns:
+        if role in ("system", "developer"):
+            system.append(text)
+        elif role == "user":
+            embedded, cleaned = _extract_embedded_system_blocks(text)
+            system.extend(embedded)
+            if cleaned:
+                rest.append((role, cleaned))
+        else:
+            rest.append((role, text))
     instructions = ""
     if system:
         instructions = "<system_instructions>\n" + "\n\n".join(system) + "\n</system_instructions>"
