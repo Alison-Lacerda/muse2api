@@ -9,7 +9,7 @@
 (() => {
   const STORE_KEY = "muse2api_ext_cfg";
   const STATUS_KEY = "muse2api_sync_status";
-  const SESSION_DIGEST_KEY = "muse2api_last_digest";
+  const DIGESTS_KEY = "muse2api_sync_digests";
 
   // Core httpOnly cookies required for generation.
   // hatch_gw / hatch_vml are optional: muse.ai no longer sets them for every session.
@@ -30,6 +30,45 @@
   function labelKey(label) {
     const clean = String(label || "").trim().toLowerCase();
     return clean || "__default__";
+  }
+
+  function safeMap(obj) {
+    const out = Object.create(null);
+    if (!obj || typeof obj !== "object") return out;
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      out[k] = v;
+    }
+    return out;
+  }
+
+  function safeGet(obj, key) {
+    if (!obj || typeof obj !== "object") return undefined;
+    if (key === "__proto__" || key === "constructor" || key === "prototype") return undefined;
+    return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+  }
+
+  function setOwn(obj, key, value) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") return;
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  async function getSavedDigest(label) {
+    const o = await chrome.storage.local.get(DIGESTS_KEY);
+    const map = safeMap(o[DIGESTS_KEY]);
+    return safeGet(map, labelKey(label)) || null;
+  }
+
+  async function setSavedDigest(label, digest) {
+    const o = await chrome.storage.local.get(DIGESTS_KEY);
+    const map = Object.assign({}, safeMap(o[DIGESTS_KEY]));
+    setOwn(map, labelKey(label), digest);
+    await chrome.storage.local.set({ [DIGESTS_KEY]: map });
   }
 
   function clampIntervalMinutes(value) {
@@ -123,7 +162,7 @@
   globalThis.MuseSync = {
     STORE_KEY,
     STATUS_KEY,
-    SESSION_DIGEST_KEY,
+    DIGESTS_KEY,
     ESSENTIAL,
     WATCHED_COOKIES,
     SYNC_ALARM,
@@ -131,6 +170,11 @@
     DEFAULT_SYNC_MINUTES,
     normBase,
     labelKey,
+    safeMap,
+    safeGet,
+    setOwn,
+    getSavedDigest,
+    setSavedDigest,
     clampIntervalMinutes,
     loginExpiry,
     readStoreCookies,

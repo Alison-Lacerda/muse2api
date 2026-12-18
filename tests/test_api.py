@@ -681,3 +681,79 @@ def test_bundled_extension_zip_v1_2_autosync(client: TestClient, admin: dict[str
     assert manifest["version"] == "1.2.0"
     assert "alarms" in manifest["permissions"]
     assert manifest["background"]["service_worker"] == "background.js"
+
+
+def test_admin_upsert_preserves_server_vml_and_does_not_revive_invalid_on_same_cookies(
+    settings: Settings,
+) -> None:
+    from typing import Any, cast
+
+    from fastapi.testclient import TestClient
+
+    from muse2api.accounts.model import AccountStatus
+    from muse2api.app import create_app
+    from muse2api.drivers.mock import MockDriver
+
+    released: list[str] = []
+
+    class _SpyMock(MockDriver):
+        async def release_account(self, account_id: str) -> None:
+            released.append(account_id)
+
+    admin_hdr = {"Authorization": f"Bearer {settings.admin_key}"}
+    with TestClient(create_app(settings, _SpyMock(delay=0))) as c:
+        r1 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "  muse-main  ",
+            "cookies": {
+                "hatch_sess": "s1",
+                "hatch_native_auth_device": "d1",
+                "hatch_vml": "v_server",
+            },
+            "cookie_expires": {"hatch_sess": 1800000000, "hatch_vml": 2000},
+            "upsert": True,
+        })
+        assert r1.status_code == 200
+        acc_id = r1.json()["account"]["id"]
+        assert r1.json()["account"]["label"] == "muse-main"
+
+        pool = cast(Any, c.app).state.services.pool
+        acc = pool.get(acc_id)
+        acc.status = AccountStatus.INVALID
+        acc.last_error = "expired"
+
+        # Periodic sync with identical login cookies and older hatch_vml must not
+        # overwrite server hatch_vml, clear INVALID, or close active tabs.
+        r2 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-main",
+            "account_id": acc_id,
+            "cookies": {
+                "hatch_sess": "s1",
+                "hatch_native_auth_device": "d1",
+                "hatch_vml": "v_old_chrome",
+            },
+            "cookie_expires": {"hatch_sess": 1900000000, "hatch_vml": 1500},
+            "upsert": True,
+        })
+        assert r2.status_code == 200
+        assert r2.json()["account"]["status"] == "invalid"
+        assert acc.cookies["hatch_vml"] == "v_server"
+        assert acc.cookie_expires["hatch_vml"] == 2000
+        assert acc.cookie_expires["hatch_sess"] == 1800000000
+        assert released == []
+
+        # Raw Cookie header upsert preserves existing cookie_expires.
+        r3 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-main",
+            "account_id": acc_id,
+            "cookies": "hatch_sess=s1; hatch_native_auth_device=d1",
+            "upsert": True,
+        })
+        assert r3.status_code == 200
+        assert acc.cookie_expires["hatch_sess"] == 1800000000
+        assert acc.cookie_expires["hatch_vml"] == 2000
+        assert released == []
+
+        # PATCH with empty cookies fails closed with 400.
+        assert c.patch(
+            f"/admin/accounts/{acc_id}", headers=admin_hdr, json={"cookies": {"hatch_sess": ""}},
+        ).status_code == 400

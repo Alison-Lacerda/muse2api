@@ -33,22 +33,12 @@ async function setBadge(state) {
   }
 }
 
-async function getLastDigest() {
-  if (!chrome.storage.session) return null;
-  const o = await chrome.storage.session.get(MuseSync.SESSION_DIGEST_KEY);
-  return o[MuseSync.SESSION_DIGEST_KEY] || null;
-}
-
-async function setLastDigest(digest) {
-  if (!chrome.storage.session) return;
-  await chrome.storage.session.set({ [MuseSync.SESSION_DIGEST_KEY]: digest });
-}
-
 async function reschedule() {
   const cfg = await loadCfg();
   const base = MuseSync.normBase(cfg.base);
   const key = String(cfg.key || "").trim();
-  const enabled = Boolean(cfg.autoSync && base && key && cfg.storeId);
+  const storeId = cfg.syncStoreId || cfg.storeId;
+  const enabled = Boolean(cfg.autoSync && base && key && storeId);
 
   if (!enabled) {
     await chrome.alarms.clear(MuseSync.SYNC_ALARM);
@@ -68,8 +58,9 @@ async function runSync(trigger) {
   const cfg = await loadCfg();
   const base = MuseSync.normBase(cfg.base);
   const key = String(cfg.key || "").trim();
-  const label = String(cfg.label || "").trim();
-  const storeId = cfg.storeId;
+  const rawLabel = cfg.syncLabel !== undefined ? cfg.syncLabel : cfg.label;
+  const label = String(rawLabel || "").trim();
+  const storeId = cfg.syncStoreId || cfg.storeId;
 
   if (!cfg.autoSync || !base || !key || !storeId) {
     return { ok: false, skipped: true, reason: "disabled" };
@@ -117,17 +108,15 @@ async function runSync(trigger) {
   }
 
   const digest = await MuseSync.digestCookies(cookies, expires);
-  if (trigger === "cookie_change") {
-    const lastDigest = await getLastDigest();
+  if (trigger === "cookie_change" || trigger === "alarm") {
+    const lastDigest = await MuseSync.getSavedDigest(label);
     if (lastDigest && lastDigest === digest) {
       return { ok: true, skipped: true, reason: "unchanged" };
     }
   }
 
-  const idsMap = cfg.accountIdsByLabel && typeof cfg.accountIdsByLabel === "object"
-    ? cfg.accountIdsByLabel
-    : {};
-  const accountId = idsMap[MuseSync.labelKey(label)] || null;
+  const idsMap = MuseSync.safeMap(cfg.accountIdsByLabel);
+  const accountId = MuseSync.safeGet(idsMap, MuseSync.labelKey(label)) || null;
 
   try {
     const res = await MuseSync.uploadCookies({
@@ -161,19 +150,14 @@ async function runSync(trigger) {
     const resolvedId = added.id || accountId || null;
     const resolvedLabel = added.label || label;
 
-    await setLastDigest(digest);
+    await MuseSync.setSavedDigest(label, digest);
 
     if (resolvedId) {
       const latest = await loadCfg();
-      const map = Object.assign(
-        {},
-        latest.accountIdsByLabel && typeof latest.accountIdsByLabel === "object"
-          ? latest.accountIdsByLabel
-          : {}
-      );
+      const map = Object.assign({}, MuseSync.safeMap(latest.accountIdsByLabel));
       const lk = MuseSync.labelKey(label);
-      if (map[lk] !== resolvedId) {
-        map[lk] = resolvedId;
+      if (MuseSync.safeGet(map, lk) !== resolvedId) {
+        MuseSync.setOwn(map, lk, resolvedId);
         await chrome.storage.local.set({
           [MuseSync.STORE_KEY]: Object.assign({}, latest, { accountIdsByLabel: map }),
         });
@@ -243,13 +227,15 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
   if (!MuseSync.WATCHED_COOKIES.includes(c.name)) return;
 
   loadCfg().then((cfg) => {
-    if (!cfg.autoSync || !cfg.base || !cfg.key || !cfg.storeId) return;
-    if (c.storeId !== cfg.storeId) return;
-    return chrome.alarms.create(MuseSync.DEBOUNCE_ALARM, { delayInMinutes: 0.25 });
+    const storeId = cfg.syncStoreId || cfg.storeId;
+    if (!cfg.autoSync || !cfg.base || !cfg.key || !storeId) return;
+    if (c.storeId !== storeId) return;
+    return chrome.alarms.create(MuseSync.DEBOUNCE_ALARM, { delayInMinutes: 0.5 });
   }).catch(() => {});
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender && sender.id && sender.id !== chrome.runtime.id) return false;
   if (!msg || typeof msg.type !== "string") return false;
   if (msg.type === "reschedule") {
     reschedule()

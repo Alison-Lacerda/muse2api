@@ -194,7 +194,16 @@ def _effective_tools(body: ChatCompletionRequest) -> list[dict[str, Any]] | None
 
 
 def _available_tool_names(tools: list[dict[str, Any]] | None) -> list[str]:
-    return [t.get("function", t).get("name") for t in (tools or [])]
+    names: list[str] = []
+    for t in tools or []:
+        if not isinstance(t, dict):
+            continue
+        raw_fn = t.get("function")
+        fn = raw_fn if isinstance(raw_fn, dict) else t
+        name = fn.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    return names
 
 
 def _message_has_tool_run(m: Any) -> bool:

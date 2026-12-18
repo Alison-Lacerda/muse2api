@@ -167,3 +167,111 @@ async def test_loop_probes_invalid_account_when_retry_interval_set(tmp_path: Pat
 
     assert "bad" in driver.calls
     assert bad.status == AccountStatus.ACTIVE
+
+
+async def test_already_invalid_stays_invalid_on_auth_probe_failure(tmp_path: Path):
+    class FailingAuth(MockDriver):
+        async def renew_session(self, account: Account) -> SessionInfo:
+            raise UpstreamAuthError("still invalid")
+
+    pool = await _pool(tmp_path)
+    res = await renew_account(pool, FailingAuth(), "bad", auth_failure_threshold=3)
+    bad = pool.get("bad")
+    assert res["status"] == "invalid"
+    assert bad is not None and bad.status == AccountStatus.INVALID
+
+
+async def test_successful_keepalive_preserves_quota_cooldown(tmp_path: Path):
+    pool = await _pool(tmp_path)
+    acc = pool.get("on")
+    assert acc is not None
+    quota_until = time.time() + 3600
+    acc.status = AccountStatus.COOLING
+    acc.cooldown_until = quota_until
+    acc.last_error = "out of quota"
+
+    await renew_account(pool, RecordingDriver(), "on", auth_failure_threshold=3)
+    assert acc.status == AccountStatus.COOLING
+    assert acc.cooldown_until == quota_until
+    assert acc.last_error == "out of quota"
+
+
+async def test_renew_skips_save_when_account_deleted_or_updated_mid_await(tmp_path: Path):
+    class RacingDriver(MockDriver):
+        def __init__(self, action) -> None:
+            super().__init__(delay=0)
+            self.action = action
+
+        async def renew_session(self, account: Account) -> SessionInfo:
+            await self.action()
+            return SessionInfo(ok=True, cookies={"hatch_sess": "stale_rotated"})
+
+    # 1. Deleted during await -> never resurrected.
+    pool1 = await _pool(tmp_path / "p1")
+    res1 = await renew_account(pool1, RacingDriver(lambda: pool1.remove("on")), "on")
+    assert res1["skipped"] is True
+    assert pool1.get("on") is None
+
+    # 2. Replaced with newer cookies during await -> newer cookies preserved.
+    pool2 = await _pool(tmp_path / "p2")
+
+    async def swap_cookies() -> None:
+        fresh = pool2.get("on")
+        assert fresh is not None
+        fresh.cookies["hatch_sess"] = "brand_new"
+        await pool2.upsert(fresh)
+
+    res2 = await renew_account(pool2, RacingDriver(swap_cookies), "on")
+    assert res2["skipped"] is True
+    assert pool2.get("on").cookies["hatch_sess"] == "brand_new"  # type: ignore[union-attr]
+
+
+async def test_loop_backs_off_invalid_probe_after_transient_error(tmp_path: Path):
+    class TransientFailDriver(MockDriver):
+        def __init__(self) -> None:
+            super().__init__(delay=0)
+            self.calls: list[str] = []
+
+        async def renew_session(self, account: Account) -> SessionInfo:
+            self.calls.append(account.id)
+            raise UpstreamError("502 bad gateway")
+
+    pool = await _pool(tmp_path)
+    bad = pool.get("bad")
+    assert bad is not None
+    bad.meta["last_auth_error_at"] = 1.0
+    drv = TransientFailDriver()
+
+    task = asyncio.create_task(
+        keepalive_loop(pool, drv, 0.01, auth_failure_threshold=3, invalid_retry_interval=300.0),
+    )
+    try:
+        await asyncio.sleep(0.08)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    assert drv.calls.count("bad") == 1
+    assert drv.calls.count("on") >= 2
+    assert bad.status == AccountStatus.INVALID
+    assert bad.meta["last_renew_error_at"] > 1.0
+
+
+async def test_renew_account_preserves_login_expiry_for_session_cookies(tmp_path: Path):
+    class ExpiryDriver(MockDriver):
+        async def renew_session(self, account: Account) -> SessionInfo:
+            return SessionInfo(
+                ok=True,
+                cookies={"hatch_sess": "same", "hatch_vml": "v2"},
+                cookie_expires={"hatch_sess": 9999999, "hatch_vml": 2000},
+            )
+
+    pool = await _pool(tmp_path)
+    acc = pool.get("on")
+    assert acc is not None
+    acc.cookie_expires = {"hatch_sess": 1500, "hatch_vml": 1000}
+
+    await renew_account(pool, ExpiryDriver(), "on")
+    assert acc.cookie_expires["hatch_sess"] == 1500
+    assert acc.cookie_expires["hatch_vml"] == 2000

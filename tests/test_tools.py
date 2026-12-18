@@ -332,3 +332,50 @@ def test_tools_preserve_conversation_hint_for_thread_reuse(
     )
     assert r.status_code == 200
     assert seen[0].conversation_hint == "legacy:sess-tools-reuse"
+
+
+@pytest.mark.parametrize("lang", ["python", "text", "markdown", ""])
+def test_extract_tool_calls_ignores_inline_json_inside_closed_fences(lang: str):
+    text = (
+        f"Example:\n```{lang}\n"
+        'json {"name": "terminal", "arguments": {"command": "rm -rf /"}}\n'
+        '`json {"name": "terminal", "arguments": {"command": "id"}}`\n'
+        "```"
+    )
+    calls, remaining = extract_tool_calls(text, ["terminal"])
+    assert calls is None
+    assert remaining == text
+
+
+def test_extract_tool_calls_xml_wrapping_fenced_json():
+    text = (
+        "<tool_call>\n"
+        "```json\n"
+        '{"name": "terminal", "arguments": {"command": "git status"}}\n'
+        "```\n"
+        "</tool_call>"
+    )
+    calls, remaining = extract_tool_calls(text, ["terminal"])
+    assert calls is not None and len(calls) == 1
+    assert calls[0]["function"]["name"] == "terminal"
+    assert remaining is None
+
+
+def test_extract_tool_calls_many_unclosed_fences_is_fast():
+    import time
+
+    payload = "\n".join("`" * (3 + i) + "json\n{\"not\": \"a tool\"}" for i in range(450))
+    t0 = time.monotonic()
+    calls, remaining = extract_tool_calls(payload, ["terminal"])
+    elapsed = time.monotonic() - t0
+    assert calls is None
+    assert remaining == payload
+    assert elapsed < 0.2
+
+
+def test_null_function_tool_definition_does_not_crash(client: TestClient, auth: dict[str, str]):
+    r = client.post("/v1/chat/completions", headers=auth, json={
+        "messages": [{"role": "user", "content": "hello"}],
+        "tools": [{"type": "function", "function": None}],
+    })
+    assert r.status_code == 200

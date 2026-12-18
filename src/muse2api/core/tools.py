@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import uuid
+from bisect import bisect_left
 from typing import Any, TypeAlias, cast
 
 log = logging.getLogger(__name__)
@@ -36,17 +37,22 @@ _TOOL_ALIASES = {
 
 _XML_OPEN = "<tool_call>"
 _XML_CLOSE = "</tool_call>"
+_BACKTICK_RUN_RE = re.compile(r"`{3,}")
 _FENCE_OPEN_RE = re.compile(r"(`{3,})([A-Za-z0-9_+-]*)[ \t]*\r?\n?")
 _INLINE_CODE_RE = re.compile(r"(?<!`)`[ \t]*(?:json\b[ \t]*)?(\{[^\n`]*\})`(?!`)")
 _INLINE_LANG_JSON_RE = re.compile(r"(?m)^[ \t]*json[ \t]+(\{.*\})[ \t]*$")
 # muse.ai renders code block language headers as a separate line before the fence.
 _STRAY_LANG_LABEL_RE = re.compile(r"(?:^|\n)[ \t]*(?:json|xml)[ \t]*\n*\Z", re.IGNORECASE)
 
+
 def _format_tool_lines(tool: dict[str, Any]) -> list[str]:
     """Render the prompt lines for a single tool definition."""
-    fn = cast(_DICT_STR_ANY, tool.get("function", tool))
-    params = cast(_DICT_STR_ANY, fn.get("parameters", {}))
-    props = cast(_DICT_STR_ANY, params.get("properties", {}))
+    raw_fn = tool.get("function")
+    fn = cast(_DICT_STR_ANY, raw_fn if isinstance(raw_fn, dict) else tool)
+    params_raw = fn.get("parameters")
+    params = cast(_DICT_STR_ANY, params_raw if isinstance(params_raw, dict) else {})
+    props_raw = params.get("properties")
+    props = cast(_DICT_STR_ANY, props_raw if isinstance(props_raw, dict) else {})
     req_raw: Any = params.get("required", [])
     req_list: list[Any] = []
     if isinstance(req_raw, list):
@@ -231,49 +237,94 @@ def _xml_blocks(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _find_closing_fence(text: str, fence: str, pos: int) -> tuple[int, int] | None:
-    """Find a closing fence with the exact backtick count of ``fence``."""
-    pattern = re.compile(rf"(?<!`){re.escape(fence)}(?!`)")
-    match = pattern.search(text, pos)
-    if match is None:
-        return None
-    return match.start(), match.end()
+def _index_backtick_runs(
+    text: str,
+) -> tuple[dict[int, list[tuple[int, int]]], dict[int, list[int]]]:
+    """Pre-index all >=3 backtick runs by length in one linear scan."""
+    runs_by_len: dict[int, list[tuple[int, int]]] = {}
+    starts_by_len: dict[int, list[int]] = {}
+    for m in _BACKTICK_RUN_RE.finditer(text):
+        n = m.end() - m.start()
+        runs_by_len.setdefault(n, []).append((m.start(), m.end()))
+        starts_by_len.setdefault(n, []).append(m.start())
+    return runs_by_len, starts_by_len
 
 
-def _fence_spans(
+def _scan_fences(
     text: str,
     available_tools: list[str] | None,
-) -> list[tuple[int, int, list[dict[str, Any]], bool]]:
-    """Variable-length ```...``` blocks carrying valid tool calls."""
-    spans: list[tuple[int, int, list[dict[str, Any]], bool]] = []
+) -> tuple[list[tuple[int, int, list[dict[str, Any]], bool]], list[tuple[int, int]]]:
+    """Scan variable-length fenced blocks in O(n log n); return (tool_spans, closed_fences)."""
+    runs_by_len, starts_by_len = _index_backtick_runs(text)
+    if not runs_by_len:
+        return [], []
+    tool_spans: list[tuple[int, int, list[dict[str, Any]], bool]] = []
+    closed_fences: list[tuple[int, int]] = []
     pos = 0
     while (opener := _FENCE_OPEN_RE.search(text, pos)) is not None:
         fence, lang = opener.group(1), opener.group(2).lower()
         body_start = opener.end()
-        closing = _find_closing_fence(text, fence, body_start)
-        if closing is None:
+        n = len(fence)
+        starts = starts_by_len.get(n)
+        if not starts:
             pos = body_start
             continue
-        close_start, close_end = closing
+        idx = bisect_left(starts, body_start)
+        if idx >= len(starts):
+            pos = body_start
+            continue
+        close_start, close_end = runs_by_len[n][idx]
+        closed_fences.append((opener.start(), close_end))
         body = text[body_start:close_start].strip()
         if lang in ("", "json", "tool_call", "xml") and body.startswith(("{", "[")):
             payload = _safe_json_loads(body)
             if payload is not None:
                 calls = _calls_from_payload(payload, available_tools)
                 if calls:
-                    spans.append((opener.start(), close_end, calls, True))
+                    tool_spans.append((opener.start(), close_end, calls, True))
         pos = close_end
-    return spans
+    return tool_spans, closed_fences
+
+
+def _merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    if not intervals:
+        return []
+    ordered = sorted(intervals)
+    merged: list[tuple[int, int]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_s, prev_e = merged[-1]
+        if start <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _overlaps(
+    start: int,
+    end: int,
+    merged: list[tuple[int, int]],
+    merged_starts: list[int],
+) -> bool:
+    if not merged:
+        return False
+    i = bisect_left(merged_starts, end) - 1
+    return i >= 0 and merged[i][1] > start
 
 
 def _inline_spans(
     text: str,
     available_tools: list[str] | None,
+    excluded: list[tuple[int, int]],
 ) -> list[tuple[int, int, list[dict[str, Any]], bool]]:
-    """One-line inline code `` `json {...}` `` or bare ``json {...}`` tool calls."""
+    """One-line inline code `` `json {...}` `` or bare ``json {...}`` outside closed blocks."""
+    merged = _merge_intervals(excluded)
+    merged_starts = [s for s, _ in merged]
     spans: list[tuple[int, int, list[dict[str, Any]], bool]] = []
     for pattern in (_INLINE_CODE_RE, _INLINE_LANG_JSON_RE):
         for match in pattern.finditer(text):
+            if _overlaps(match.start(), match.end(), merged, merged_starts):
+                continue
             payload = _safe_json_loads(match.group(1).strip())
             if payload is None:
                 continue
@@ -293,12 +344,19 @@ def _extract_from_blocks(
     """Parse XML <tool_call>, fenced JSON, and inline JSON blocks in document order."""
     # Entries: (start, end, calls, strip_stray_lang_label)
     candidates: list[tuple[int, int, list[dict[str, Any]], bool]] = []
-    for start, end in _xml_blocks(text):
-        payload = _safe_json_loads(_xml_content(text, start, end))
-        calls = _calls_from_payload(payload, available_tools) if payload is not None else []
+    xml_spans = _xml_blocks(text)
+    for start, end in xml_spans:
+        inner = _xml_content(text, start, end)
+        payload = _safe_json_loads(inner)
+        if payload is not None:
+            calls = _calls_from_payload(payload, available_tools)
+        else:
+            inner_fences, _ = _scan_fences(inner, available_tools)
+            calls = [c for _, _, f_calls, _ in inner_fences for c in f_calls]
         candidates.append((start, end, calls, False))
-    candidates.extend(_fence_spans(text, available_tools))
-    candidates.extend(_inline_spans(text, available_tools))
+    fence_tool_spans, closed_fences = _scan_fences(text, available_tools)
+    candidates.extend(fence_tool_spans)
+    candidates.extend(_inline_spans(text, available_tools, xml_spans + closed_fences))
     if not candidates:
         return None
 

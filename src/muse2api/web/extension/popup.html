@@ -26,6 +26,13 @@
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
   input:focus, select.input:focus { outline: none; border-color: #2fbfab; }
+  .key-wrap { display: flex; gap: 6px; align-items: center; }
+  .key-wrap input { flex: 1; }
+  .key-wrap button.eye {
+    width: auto; margin: 0; padding: 7px 10px; border-radius: 7px;
+    border: 1px solid #30363d; background: #161b22; color: #8b949e;
+    font-size: 11.5px; font-weight: 500;
+  }
   .sync-box {
     margin-top: 12px; padding: 10px 12px; border-radius: 8px;
     border: 1px solid #30363d; background: #161b22; font-size: 12px;
@@ -83,7 +90,10 @@
   <input id="base" placeholder="http://your-server:18610" spellcheck="false">
 
   <label>Admin Key</label>
-  <input id="key" placeholder="m2a-..." spellcheck="false" autocomplete="off">
+  <div class="key-wrap">
+    <input id="key" type="password" placeholder="m2a-..." spellcheck="false" autocomplete="off">
+    <button id="toggleKey" class="eye" type="button">Show</button>
+  </div>
 
   <label id="t-label-label">Account label (optional)</label>
   <input id="label" placeholder="e.g. muse-main" spellcheck="false">

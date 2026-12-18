@@ -217,6 +217,7 @@ class BrowserDriver(MuseDriver):
         self._quota_cache: dict[str, dict[str, Any]] = {}
         self._quota_locks: dict[str, asyncio.Lock] = {}
         self._warming: dict[str, asyncio.Task[None]] = {}
+        self._generations: dict[str, int] = {}
 
     # ------------------------------------------------------------ lifecycle
     async def startup(self) -> None:
@@ -305,6 +306,7 @@ class BrowserDriver(MuseDriver):
             while True:
                 tabs = self._tabs.setdefault(account.id, [])
                 dead.extend(self._drop_dead_tabs(tabs))
+                gen = self._generations.get(account.id, 0)
                 tab, to_open = self._claim_or_plan(account, tabs, limit, prefer)
                 if tab is not None or to_open:
                     break
@@ -321,6 +323,8 @@ class BrowserDriver(MuseDriver):
             async with self._tab_cond:
                 self._opening[account.id] -= 1
                 if tab:
+                    if self._generations.get(account.id, 0) != gen:
+                        tab.stale = True
                     tab.busy = True
                     tab.last_used_at = time.monotonic()
                     self._tabs.setdefault(account.id, []).append(tab)
@@ -1053,8 +1057,10 @@ class BrowserDriver(MuseDriver):
         else:
             self._evict_saved_hot(account, req.conversation_hint)
             self._forget(tab)
+        was_stale = tab.stale
         await self._checkin(tab)
-        self.prewarm(account)
+        if not was_stale:
+            self.prewarm(account)
 
     async def _reject_previous_thread(self, tab: Tab, base: dict[str, Any]) -> None:
         """Refuse a first reply that arrived on the thread the request left."""
@@ -1513,20 +1519,32 @@ class BrowserDriver(MuseDriver):
         self._quota_cache.pop(account_id, None)
         self._quota_locks.pop(account_id, None)
         async with self._tab_cond:
+            self._generations[account_id] = self._generations.get(account_id, 0) + 1
             tabs = list(self._tabs.get(account_id, []))
             idle: list[Tab] = []
             for tab in tabs:
                 tab.stale = True
                 if not tab.busy:
                     idle.append(tab)
+            orphan_ctx = (
+                self._contexts.pop(account_id, None)
+                if not tabs and not self._opening.get(account_id)
+                else None
+            )
         for tab in idle:
             await self._close_tab(tab)
+        if orphan_ctx and self._browser and not self._browser.closed:
+            with contextlib.suppress(Exception):
+                await self._browser.send(
+                    "Target.disposeBrowserContext", {"browserContextId": orphan_ctx},
+                )
         if tabs:
             log.info("released account %s: closed %d idle tab(s), %d closing after use",
                      account_id, len(idle), len(tabs) - len(idle))
 
     async def renew_session(self, account: Account) -> SessionInfo:
         async with self._tab_cond:
+            gen = self._generations.get(account.id, 0)
             live = self._live_tabs(account)
         jar, expires = dict(account.cookies), dict(account.cookie_expires)
         tracked = set(muse.SESSION_COOKIES) | set(muse.OPTIONAL_SESSION_COOKIES) | set(account.cookies)
@@ -1566,6 +1584,8 @@ class BrowserDriver(MuseDriver):
         )
         # Cookies live in the account's browser context, so writing the rotated ones
         # through any open tab updates every tab and keeps hot and warm pages alive.
+        if self._generations.get(account.id, 0) != gen:
+            return result
         if live:
             if not rotated_names:
                 return result

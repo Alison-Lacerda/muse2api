@@ -23,7 +23,7 @@ from ...auth.keys import ApiKey
 from ...errors import InvalidRequest, Muse2APIError, NotFound
 from ...services.container import Services
 from ...services.request_log import RequestQuery
-from ...upstream.muse import missing_session_cookies
+from ...upstream.muse import SESSION_COOKIES, missing_session_cookies
 from ..deps import get_services, require_admin_key
 from ..schemas import AccountCreate, AccountsImportRequest, AccountUpdate, KeyCreate, KeyUpdate
 
@@ -95,7 +95,7 @@ def _build_account(item: AccountCreate) -> Account:
     if not cookies:
         message = "cookies must not be empty"
         raise InvalidRequest(message)
-    return Account(label=item.label, cookies=cookies,
+    return Account(label=item.label.strip(), cookies=cookies,
                    cookie_expires={**expires, **item.cookie_expires}, enabled=item.enabled)
 
 
@@ -119,6 +119,7 @@ async def status(svc: Annotated[Services, Depends(get_services)]) -> dict[str, A
 
 _RECOVERABLE_META_KEYS = (
     "auth_failures",
+    "auth_cooldown_until",
     "last_auth_error_at",
     "last_renew_error_at",
     "wake_blocked_until",
@@ -163,12 +164,30 @@ async def create_account(body: AccountCreate, svc: Annotated[Services, Depends(g
     built = _build_account(body)
     target = _find_upsert_target(svc, body)
     if target is not None:
-        changed = target.cookies != built.cookies
-        target.cookies = built.cookies
-        target.cookie_expires = built.cookie_expires
+        incoming_cookies = dict(built.cookies)
+        incoming_expires = dict(built.cookie_expires)
+        same_login = all(
+            target.cookies.get(k) == incoming_cookies.get(k) for k in SESSION_COOKIES
+        )
+        if same_login and (srv_vml := target.cookies.get("hatch_vml")):
+            srv_vml_exp = target.cookie_expires.get("hatch_vml", 0)
+            inc_vml_exp = incoming_expires.get("hatch_vml", 0)
+            if "hatch_vml" not in incoming_cookies or srv_vml_exp > inc_vml_exp:
+                incoming_cookies["hatch_vml"] = srv_vml
+                if srv_vml_exp:
+                    incoming_expires["hatch_vml"] = srv_vml_exp
+        merged_expires = {k: v for k, v in target.cookie_expires.items() if k in incoming_cookies}
+        for k, v in incoming_expires.items():
+            if k in SESSION_COOKIES and k in merged_expires and target.cookies.get(k) == incoming_cookies.get(k):
+                continue
+            merged_expires[k] = v
+        changed = target.cookies != incoming_cookies
+        target.cookies = incoming_cookies
+        target.cookie_expires = merged_expires
         if body.label.strip():
             target.label = body.label.strip()
-        _clear_health_state(target)
+        if changed:
+            _clear_health_state(target)
         await svc.pool.upsert(target)
         if changed:
             await svc.driver.release_account(target.id)
@@ -208,17 +227,22 @@ async def update_account(account_id: str, body: AccountUpdate,
     acc = _get(svc, account_id)
     release = False
     if body.label is not None:
-        acc.label = body.label
+        acc.label = body.label.strip()
     if body.enabled is not None:
         release = acc.enabled and not body.enabled
         acc.enabled = body.enabled
     if body.cookies is not None:
         cookies = {k: v for k, v in body.cookies.items() if v}
+        if not cookies:
+            message = "cookies must not be empty"
+            raise InvalidRequest(message)
+        cookies_changed = cookies != acc.cookies
         # Open tabs still carry the old cookies: close them so new ones load the fresh set.
-        release = release or cookies != acc.cookies
+        release = release or cookies_changed
         acc.cookies = cookies
         # Fresh cookies give an invalid account another chance.
-        _clear_health_state(acc)
+        if cookies_changed:
+            _clear_health_state(acc)
     if body.cookie_expires is not None:
         acc.cookie_expires = body.cookie_expires
     await svc.pool.upsert(acc)

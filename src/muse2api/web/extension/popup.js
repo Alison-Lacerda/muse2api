@@ -48,6 +48,8 @@ const LANG_STRINGS = {
     syncPermDenied: "Allow access to {origin} to enable auto-sync.",
     syncOk: "Last sync OK ({time}) \u00b7 {id}",
     syncErr: "Last sync error ({time}): {err}",
+    showKey: "Show",
+    hideKey: "Hide",
   },
   pt: {
     title: "muse2api Cookie Import",
@@ -82,6 +84,8 @@ const LANG_STRINGS = {
     syncPermDenied: "Permita o acesso a {origin} para ligar a sincroniza\u00e7\u00e3o autom\u00e1tica.",
     syncOk: "\u00daltima sincroniza\u00e7\u00e3o OK ({time}) \u00b7 {id}",
     syncErr: "\u00daltimo erro ({time}): {err}",
+    showKey: "Mostrar",
+    hideKey: "Ocultar",
   },
   vi: {
     title: "muse2api Nh\u1eadp Cookie",
@@ -116,6 +120,8 @@ const LANG_STRINGS = {
     syncPermDenied: "H\u00e3y c\u1ea5p quy\u1ec1n cho {origin} \u0111\u1ec3 b\u1eadt t\u1ef1 \u0111\u1ed9ng.",
     syncOk: "L\u1ea7n cu\u1ed1i OK ({time}) \u00b7 {id}",
     syncErr: "L\u1ed7i ({time}): {err}",
+    showKey: "Hi\u1ec7n",
+    hideKey: "\u1ea8n",
   },
   zh: {
     title: "muse2api Cookie \u5bfc\u5165",
@@ -150,6 +156,8 @@ const LANG_STRINGS = {
     syncPermDenied: "\u8bf7\u5141\u8bb8\u8bbf\u95ee {origin} \u4ee5\u542f\u7528\u81ea\u52a8\u540c\u6b65\u3002",
     syncOk: "\u6700\u8fd1\u540c\u6b65\u6210\u529f ({time}) \u00b7 {id}",
     syncErr: "\u6700\u8fd1\u51fa\u9519 ({time}): {err}",
+    showKey: "\u663e\u793a",
+    hideKey: "\u9690\u85cf",
   },
 };
 
@@ -181,6 +189,7 @@ function applyLang() {
   $("copy").textContent = s("copyBtn");
   $("t-steps").innerHTML = s("steps");
   $("t-foot").innerHTML = s("foot");
+  $("toggleKey").textContent = $("key").type === "text" ? s("hideKey") : s("showKey");
   document.documentElement.lang = lang === "zh" ? "zh-CN" : lang;
 }
 
@@ -321,12 +330,9 @@ async function run() {
     }
 
     const cfg = await readCfg();
-    const idsMap = Object.assign(
-      {},
-      cfg.accountIdsByLabel && typeof cfg.accountIdsByLabel === "object" ? cfg.accountIdsByLabel : {}
-    );
+    const idsMap = Object.assign({}, MuseSync.safeMap(cfg.accountIdsByLabel));
     const upsert = !(incognito && !label);
-    const knownId = upsert ? (idsMap[MuseSync.labelKey(label)] || null) : null;
+    const knownId = upsert ? (MuseSync.safeGet(idsMap, MuseSync.labelKey(label)) || null) : null;
 
     const res = await MuseSync.uploadCookies({
       base,
@@ -357,19 +363,41 @@ async function run() {
     const data = res.data;
     const added = (data.added && data.added[0]) || data.account || {};
     if (added.id && upsert) {
-      idsMap[MuseSync.labelKey(label)] = added.id;
+      MuseSync.setOwn(idsMap, MuseSync.labelKey(label), added.id);
     }
-    const cfgPatch = {
-      base,
-      key,
-      label,
-      syncIntervalMinutes,
-      accountIdsByLabel: idsMap,
-    };
-    if (!incognito) {
-      cfgPatch.storeId = storeId;
+    if (incognito) {
+      // Never overwrite regular-window syncLabel / syncStoreId from an Incognito import.
+      if (added.id && upsert) {
+        await writeCfg({ accountIdsByLabel: idsMap });
+      }
+    } else {
+      await writeCfg({
+        base,
+        key,
+        label,
+        syncLabel: label,
+        syncStoreId: storeId,
+        storeId,
+        syncIntervalMinutes,
+        accountIdsByLabel: idsMap,
+      });
+      await MuseSync.setSavedDigest(label, await MuseSync.digestCookies(cookies, expires));
+      await chrome.storage.local.set({
+        [MuseSync.STATUS_KEY]: {
+          at: Date.now(),
+          ok: true,
+          accountId: added.id || knownId || null,
+          label: added.label || label,
+          updated: Boolean(data.updated),
+          expiresAt: added.expires_at || MuseSync.loginExpiry(expires),
+          error: null,
+          trigger: "manual",
+        },
+      });
+      if (chrome.action && chrome.action.setBadgeText) {
+        await chrome.action.setBadgeText({ text: "" });
+      }
     }
-    await writeCfg(cfgPatch);
 
     const expTs = added.expires_at || MuseSync.loginExpiry(expires);
     const header = data.updated ? s("successUpdated") : s("successCreated");
@@ -386,8 +414,10 @@ async function run() {
       "ok"
     );
 
-    if (cfg.autoSync) {
-      await notifyBackground("reschedule");
+    if (!incognito) {
+      if (cfg.autoSync) {
+        await notifyBackground("reschedule");
+      }
       await renderSyncStatus();
     }
   } catch (e) {
@@ -442,6 +472,22 @@ async function onSyncToggle() {
   if (!base) { $("autoSync").checked = false; log(s("noBase"), "bad"); return; }
   if (!key) { $("autoSync").checked = false; log(s("noKey"), "bad"); return; }
 
+  let originObj;
+  try {
+    originObj = new URL(base);
+  } catch (_e) {
+    $("autoSync").checked = false;
+    log(s("noBase"), "bad");
+    return;
+  }
+  // Request host permission before any other await so the user gesture is preserved.
+  const allowed = await chrome.permissions.request({ origins: [originObj.origin + "/*"] });
+  if (!allowed) {
+    $("autoSync").checked = false;
+    log(s("syncPermDenied", { origin: originObj.origin }), "bad");
+    return;
+  }
+
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab && tab.incognito) {
     $("autoSync").checked = false;
@@ -456,28 +502,15 @@ async function onSyncToggle() {
     return;
   }
 
-  let originObj;
-  try {
-    originObj = new URL(base);
-  } catch (_e) {
-    $("autoSync").checked = false;
-    log(s("noBase"), "bad");
-    return;
-  }
-  const allowed = await chrome.permissions.request({ origins: [originObj.origin + "/*"] });
-  if (!allowed) {
-    $("autoSync").checked = false;
-    log(s("syncPermDenied", { origin: originObj.origin }), "bad");
-    return;
-  }
-
   await writeCfg({
     base,
     key,
     label,
+    syncLabel: label,
+    syncStoreId: store.id,
+    storeId: store.id,
     autoSync: true,
     syncIntervalMinutes,
-    storeId: store.id,
   });
   await notifyBackground("syncNow");
   await renderSyncStatus();
@@ -501,6 +534,11 @@ $("langSel").addEventListener("change", (e) => {
 });
 $("go").addEventListener("click", run);
 $("copy").addEventListener("click", copyCookies);
+$("toggleKey").addEventListener("click", () => {
+  const input = $("key");
+  input.type = input.type === "password" ? "text" : "password";
+  $("toggleKey").textContent = input.type === "text" ? s("hideKey") : s("showKey");
+});
 $("autoSync").addEventListener("change", () => onSyncToggle().catch((e) => {
   log(s("networkError", { msg: e && e.message ? e.message : String(e) }), "bad");
 }));

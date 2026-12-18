@@ -156,3 +156,65 @@ def test_admin_releases_tabs_on_delete_disable_and_new_cookies(settings: Setting
         assert c.delete(f"/admin/accounts/{acc_id}", headers=admin).status_code == 200
 
     assert rec.released == [acc_id, acc_id, acc_id]
+
+
+async def test_release_marks_opening_tab_stale_and_disposes_orphan_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    drv = BrowserDriver(Settings(_env_file=None, data_dir=tmp_path, account_max_concurrency=2))  # type: ignore[call-arg]
+    opened_started = asyncio.Event()
+    allow_finish = asyncio.Event()
+
+    async def slow_open(account: Account) -> _Tab:
+        opened_started.set()
+        await allow_finish.wait()
+        return _Tab(account.id, "ctx", "t-opening", _FakeSession())  # type: ignore[arg-type]
+
+    monkeypatch.setattr(drv, "_open_tab", slow_open)
+    checkout_task = asyncio.create_task(drv._checkout(ACC))
+    await opened_started.wait()
+    await drv.release_account(ACC.id)
+    allow_finish.set()
+    tab = await checkout_task
+    assert tab.stale is True
+    await drv._checkin(tab)
+    assert tab.closed is True
+
+    # Orphaned browser context (no tabs and no opening tabs) is disposed directly.
+    disposed: list[tuple[str, dict[str, Any] | None]] = []
+
+    class _FakeBrowser:
+        closed = False
+
+        async def send(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            disposed.append((method, params))
+            return {}
+
+    drv._browser = cast(Any, _FakeBrowser())
+    drv._contexts[OTHER.id] = "ctx-orphan"
+    await drv.release_account(OTHER.id)
+    assert OTHER.id not in drv._contexts
+    assert disposed == [("Target.disposeBrowserContext", {"browserContextId": "ctx-orphan"})]
+
+
+async def test_finish_stream_skips_prewarm_when_tab_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from muse2api.drivers.base import ChatRequest
+
+    drv = BrowserDriver(Settings(_env_file=None, data_dir=tmp_path, warm_threads=1))  # type: ignore[call-arg]
+    prewarmed: list[str] = []
+    monkeypatch.setattr(drv, "prewarm", lambda account: prewarmed.append(account.id))
+
+    stale_tab = _Tab(ACC.id, "ctx", "t1", _FakeSession())  # type: ignore[arg-type]
+    stale_tab.busy = True
+    stale_tab.stale = True
+    req = ChatRequest(prompt="hi", model="muse-chat", turns=[("user", "hi")])
+    await drv._finish_stream(stale_tab, ACC, req, finished=False)
+    assert prewarmed == []
+    assert stale_tab.closed is True
+
+    fresh_tab = _Tab(ACC.id, "ctx", "t2", _FakeSession())  # type: ignore[arg-type]
+    fresh_tab.busy = True
+    await drv._finish_stream(fresh_tab, ACC, req, finished=False)
+    assert prewarmed == [ACC.id]

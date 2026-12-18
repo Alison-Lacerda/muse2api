@@ -15,6 +15,7 @@ from typing import Any
 
 from ..drivers.base import MuseDriver
 from ..errors import FeatureNotImplemented, UpstreamAuthError, UpstreamError
+from ..upstream.muse import SESSION_COOKIES
 from .model import AccountStatus
 from .pool import AccountPool, note_wake
 
@@ -32,47 +33,81 @@ async def renew_account(
     acc = pool.get(account_id)
     if acc is None:
         return {"ok": False, "error": "not found"}
+    initial_cookies = dict(acc.cookies)
+    snapshot = acc.model_copy(deep=True)
+
+    def _current_unchanged():
+        current = pool.get(account_id)
+        if current is None or current.cookies != initial_cookies:
+            return None
+        return current
+
     try:
-        info = await driver.renew_session(acc)
+        info = await driver.renew_session(snapshot)
     except FeatureNotImplemented as exc:
         return {"ok": False, "error": exc.message}
     except UpstreamAuthError as exc:
-        failures = int(acc.meta.get("auth_failures", 0)) + 1
+        current = _current_unchanged()
+        if current is None:
+            return {"ok": False, "skipped": True, "reason": "account changed during renewal"}
+        failures = int(current.meta.get("auth_failures", 0)) + 1
         now = time.time()
-        acc.meta["auth_failures"] = failures
-        acc.meta["last_auth_error_at"] = now
-        acc.last_error = exc.message
-        if failures >= max(1, auth_failure_threshold):
-            acc.status = AccountStatus.INVALID
+        current.meta["auth_failures"] = failures
+        current.meta["last_auth_error_at"] = now
+        current.last_error = exc.message
+        if current.status == AccountStatus.INVALID or failures >= max(1, auth_failure_threshold):
+            current.status = AccountStatus.INVALID
+            current.meta.pop("auth_cooldown_until", None)
         else:
-            acc.status = AccountStatus.COOLING
-            acc.cooldown_until = max(acc.cooldown_until, now + auth_cooldown)
-        await pool.upsert(acc)
+            until = max(current.cooldown_until, now + auth_cooldown)
+            current.status = AccountStatus.COOLING
+            current.cooldown_until = until
+            current.meta["auth_cooldown_until"] = until
+        await pool.upsert(current)
         return {
             "ok": False,
             "error": exc.message,
-            "status": acc.status.value,
+            "status": current.status.value,
             "auth_failures": failures,
         }
     except UpstreamError as exc:
-        acc.last_error = exc.message
-        acc.meta["last_renew_error_at"] = time.time()
-        await pool.upsert(acc)
+        current = _current_unchanged()
+        if current is None:
+            return {"ok": False, "skipped": True, "reason": "account changed during renewal"}
+        current.last_error = exc.message
+        current.meta["last_renew_error_at"] = time.time()
+        await pool.upsert(current)
         return {"ok": False, "error": exc.message, "transient": True}
 
-    acc.cookies.update(info.cookies)
-    acc.cookie_expires.update(info.cookie_expires)
-    acc.meta.update(info.meta)
-    acc.meta["renewed_at"] = time.time()
-    acc.meta.pop("auth_failures", None)
-    acc.meta.pop("last_auth_error_at", None)
-    acc.meta.pop("last_renew_error_at", None)
-    if acc.status in (AccountStatus.INVALID, AccountStatus.COOLING):
-        acc.status = AccountStatus.ACTIVE
-        acc.cooldown_until = 0.0
-        acc.last_error = None
-    note_wake(acc, info.meta)
-    await pool.upsert(acc)
+    current = _current_unchanged()
+    if current is None:
+        return {"ok": False, "skipped": True, "reason": "account changed during renewal"}
+
+    current.cookies.update(info.cookies)
+    for name, exp in info.cookie_expires.items():
+        if name in SESSION_COOKIES and name in current.cookie_expires:
+            continue
+        current.cookie_expires[name] = exp
+    current.meta.update(info.meta)
+    current.meta["renewed_at"] = time.time()
+    current.meta.pop("auth_failures", None)
+    current.meta.pop("last_auth_error_at", None)
+    current.meta.pop("last_renew_error_at", None)
+    auth_cd = current.meta.pop("auth_cooldown_until", None)
+    if current.status == AccountStatus.INVALID:
+        current.status = AccountStatus.ACTIVE
+        current.cooldown_until = 0.0
+        current.last_error = None
+    elif (
+        current.status == AccountStatus.COOLING
+        and auth_cd is not None
+        and current.cooldown_until <= float(auth_cd)
+    ):
+        current.status = AccountStatus.ACTIVE
+        current.cooldown_until = 0.0
+        current.last_error = None
+    note_wake(current, info.meta)
+    await pool.upsert(current)
     return {"ok": info.ok, "meta": info.meta}
 
 
@@ -94,7 +129,10 @@ async def keepalive_loop(
             if acc.status == AccountStatus.INVALID:
                 if invalid_retry_interval <= 0:
                     continue
-                last_probe = float(acc.meta.get("last_auth_error_at") or acc.meta.get("renewed_at") or 0.0)
+                last_probe = max(
+                    float(acc.meta.get(k) or 0.0)
+                    for k in ("last_auth_error_at", "last_renew_error_at", "renewed_at")
+                )
                 if now - last_probe < invalid_retry_interval:
                     continue
             try:
