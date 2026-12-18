@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Importador de Cookies muse2api",
+    "description": "Nome da extensão"
+  },
+  "extDesc": {
+    "message": "Importe seus cookies de login do muse.ai para o gateway muse2api em um clique. Sem Python nem terminal.",
+    "description": "Descrição da extensão"
+  }
+}

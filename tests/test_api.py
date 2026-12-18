@@ -675,10 +675,13 @@ def test_bundled_extension_zip_v1_2_autosync(client: TestClient, admin: dict[str
             "muse2api-extension/sync.js",
             "muse2api-extension/popup.html",
             "muse2api-extension/popup.js",
+            "muse2api-extension/_locales/pt_BR/messages.json",
+            "muse2api-extension/_locales/pt/messages.json",
         ):
             assert expected in names
         manifest = json.loads(zf.read("muse2api-extension/manifest.json"))
-    assert manifest["version"] == "1.2.0"
+    assert manifest["version"] == "1.2.1"
+    assert manifest["default_locale"] == "pt_BR"
     assert "alarms" in manifest["permissions"]
     assert manifest["background"]["service_worker"] == "background.js"
 

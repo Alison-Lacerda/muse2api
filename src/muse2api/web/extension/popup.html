@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>muse2api Cookie Import</title>
+<title>Importador de Cookies muse2api</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -76,62 +76,62 @@
 <body>
   <h1>
     <span class="dot"></span>
-    <span id="t-title">muse2api Cookie Import</span>
-    <select id="langSel" class="langsel" title="Language">
+    <span id="t-title">Importador de Cookies muse2api</span>
+    <select id="langSel" class="langsel" title="Idioma">
+      <option value="pt">Português (BR)</option>
       <option value="en">English</option>
-      <option value="pt">Português</option>
       <option value="vi">Tiếng Việt</option>
       <option value="zh">中文</option>
     </select>
   </h1>
-  <p class="sub" id="t-sub">Sync the muse.ai login session from this browser to your muse2api gateway in one click.</p>
+  <p class="sub" id="t-sub">Sincronize a sessão do muse.ai deste navegador para o seu gateway muse2api em um clique.</p>
 
-  <label id="t-base-label">Gateway URL (BASE URL)</label>
-  <input id="base" placeholder="http://your-server:18610" spellcheck="false">
+  <label id="t-base-label">URL do Gateway</label>
+  <input id="base" placeholder="https://seu-servidor:18610" spellcheck="false">
 
-  <label>Admin Key</label>
+  <label id="t-key-label">Chave de administração</label>
   <div class="key-wrap">
     <input id="key" type="password" placeholder="m2a-..." spellcheck="false" autocomplete="off">
-    <button id="toggleKey" class="eye" type="button">Show</button>
+    <button id="toggleKey" class="eye" type="button">Mostrar</button>
   </div>
 
-  <label id="t-label-label">Account label (optional)</label>
-  <input id="label" placeholder="e.g. muse-main" spellcheck="false">
+  <label id="t-label-label">Rótulo da conta (opcional)</label>
+  <input id="label" placeholder="ex.: muse-principal" spellcheck="false">
 
   <div class="sync-box">
     <div class="sync-row">
       <label class="sync-toggle" for="autoSync">
         <input id="autoSync" type="checkbox">
-        <span id="t-auto-sync">Auto-sync cookies</span>
+        <span id="t-auto-sync">Sincronizar automaticamente</span>
       </label>
-      <select id="syncInterval" title="Sync interval">
+      <select id="syncInterval" title="Intervalo de sincronização">
         <option value="30">30m</option>
         <option value="120">2h</option>
         <option value="360" selected>6h</option>
         <option value="720">12h</option>
       </select>
     </div>
-    <div class="sync-status" id="syncStatus">Auto-sync off</div>
+    <div class="sync-status" id="syncStatus">Sincronização automática desligada</div>
   </div>
 
-  <button id="go" type="button">Read and import</button>
-  <button id="copy" type="button" style="margin-top:8px;background:#21262d;color:#e6edf3;border:1px solid #30363d">Copy cookie string (for Bulk import)</button>
+  <button id="go" type="button">Ler e importar</button>
+  <button id="copy" type="button" style="margin-top:8px;background:#21262d;color:#e6edf3;border:1px solid #30363d">Copiar cookies (importação em lote)</button>
 
   <div class="steps" id="t-steps">
-    <b>Before you start, check two things:</b><br>
-    1. You are logged in to <a href="https://muse.ai/" target="_blank" style="color:#2fbfab">muse.ai</a>
-       in <b>this browser</b> (you can see the chat interface).<br>
-    2. The Gateway URL and Admin Key above are filled in
-       (copy them from the top of the "Accounts" tab on the muse2api dashboard).
+    <b>Antes de começar, confira duas coisas:</b><br>
+    1. Você está conectado ao <a href="https://muse.ai/" target="_blank" style="color:#2fbfab">muse.ai</a>
+       <b>neste navegador</b> (e consegue ver a tela do chat).<br>
+    2. A URL do Gateway e a chave de administração acima estão preenchidas
+       (copie do topo da aba "Contas" no painel muse2api).
   </div>
 
   <div id="log"></div>
 
   <div class="foot" id="t-foot">
-    This extension only reads muse.ai cookies (including httpOnly ones) via
-    <code>chrome.cookies</code> and POSTs them to the Gateway URL you entered.
-    Nothing is collected or sent to any third-party server.
-    Cookies are never stored in extension storage.
+    Esta extensão lê apenas os cookies do muse.ai (incluindo os httpOnly) via
+    <code>chrome.cookies</code> e os envia para a URL do Gateway informada.
+    Nada é coletado ou enviado para terceiros.
+    Os cookies nunca ficam salvos no armazenamento da extensão.
   </div>
 
   <script src="sync.js"></script>

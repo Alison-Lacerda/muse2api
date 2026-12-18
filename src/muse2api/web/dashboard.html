@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%230b6b61%22/%3E%3C/svg%3E">
-<title>muse2api dashboard</title>
+<title>Painel muse2api</title>
 <script>
   // Apply the saved theme before first paint.
   try { const t = localStorage.getItem("muse2api.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
@@ -344,158 +344,158 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
 </svg>
 
-<!-- login screen -->
+<!-- tela de login -->
 <div class="login" id="login" hidden>
   <div class="login-card">
-    <div class="wordmark"><span class="glyph">m2a</span><span>muse2api<small>Admin console</small></span></div>
-    <h1>Sign in</h1>
-    <p>Enter the admin key. If <span class="mono">MUSE2API_ADMIN_KEY</span> is not set, it is the API key in <span class="mono">data/api_key</span> next to the server. This browser remembers it in local storage after you sign in.</p>
+    <div class="wordmark"><span class="glyph">m2a</span><span>muse2api<small>Console administrativo</small></span></div>
+    <h1>Entrar</h1>
+    <p>Informe a chave de administração. Se <span class="mono">MUSE2API_ADMIN_KEY</span> não estiver definida, use a chave de API em <span class="mono">data/api_key</span> junto ao servidor. Este navegador guarda a chave no armazenamento local após o login.</p>
     <form id="login-form" autocomplete="on">
       <input type="text" name="username" value="admin" autocomplete="username" hidden>
-      <label class="f">Admin key<input type="password" id="login-key" autocomplete="current-password" required></label>
+      <label class="f">Chave de administração<input type="password" id="login-key" autocomplete="current-password" required></label>
       <div class="errbox" id="login-err" hidden></div>
-      <button class="btn primary" type="submit" id="login-btn">Sign in</button>
+      <button class="btn primary" type="submit" id="login-btn">Entrar</button>
     </form>
   </div>
 </div>
 
 <div class="app" id="app" hidden>
-  <aside class="side" id="side" aria-label="Navigation">
+  <aside class="side" id="side" aria-label="Navegação">
     <div class="wordmark"><span class="glyph" aria-hidden="true">m2a</span><span>muse2api<small id="version">admin</small></span></div>
     <div class="health" id="health" role="status" aria-live="polite">
-      <span class="pulse" id="health-dot"></span><b id="health-text">Checking…</b><small id="health-sub">&nbsp;</small>
+      <span class="pulse" id="health-dot"></span><b id="health-text">Verificando…</b><small id="health-sub">&nbsp;</small>
     </div>
     <nav>
-      <div class="navlabel">Manage</div>
-      <a href="#overview" data-page="overview"><svg class="i"><use href="#i-overview"/></svg>Overview</a>
-      <a href="#accounts" data-page="accounts"><svg class="i"><use href="#i-accounts"/></svg>Accounts<span class="count" id="nav-accounts"></span></a>
-      <a href="#keys" data-page="keys"><svg class="i"><use href="#i-keys"/></svg>API Keys<span class="count" id="nav-keys"></span></a>
-      <a href="#requests" data-page="requests"><svg class="i"><use href="#i-requests"/></svg>Requests</a>
+      <div class="navlabel">Gerenciar</div>
+      <a href="#overview" data-page="overview"><svg class="i"><use href="#i-overview"/></svg>Visão geral</a>
+      <a href="#accounts" data-page="accounts"><svg class="i"><use href="#i-accounts"/></svg>Contas<span class="count" id="nav-accounts"></span></a>
+      <a href="#keys" data-page="keys"><svg class="i"><use href="#i-keys"/></svg>Chaves de API<span class="count" id="nav-keys"></span></a>
+      <a href="#requests" data-page="requests"><svg class="i"><use href="#i-requests"/></svg>Requisições</a>
     </nav>
     <div class="side-foot">
-      <div class="themes" role="group" aria-label="Theme">
-        <button type="button" data-theme="auto" title="Follow system" aria-label="Follow system"><svg class="i"><use href="#i-auto"/></svg></button>
-        <button type="button" data-theme="light" title="Light" aria-label="Light"><svg class="i"><use href="#i-sun"/></svg></button>
-        <button type="button" data-theme="dark" title="Dark" aria-label="Dark"><svg class="i"><use href="#i-moon"/></svg></button>
+      <div class="themes" role="group" aria-label="Tema">
+        <button type="button" data-theme="auto" title="Seguir o sistema" aria-label="Seguir o sistema"><svg class="i"><use href="#i-auto"/></svg></button>
+        <button type="button" data-theme="light" title="Claro" aria-label="Claro"><svg class="i"><use href="#i-sun"/></svg></button>
+        <button type="button" data-theme="dark" title="Escuro" aria-label="Escuro"><svg class="i"><use href="#i-moon"/></svg></button>
       </div>
-      <button type="button" class="logout" id="signout"><svg class="i"><use href="#i-logout"/></svg>Sign out</button>
+      <button type="button" class="logout" id="signout"><svg class="i"><use href="#i-logout"/></svg>Sair</button>
     </div>
   </aside>
   <div class="scrim" id="scrim"></div>
 
   <div class="shell">
     <header class="topbar">
-      <button type="button" class="burger" id="burger" aria-label="Open menu" aria-controls="side" aria-expanded="false"><svg class="i"><use href="#i-menu"/></svg></button>
-      <span class="title" id="top-title">Overview</span>
+      <button type="button" class="burger" id="burger" aria-label="Abrir menu" aria-controls="side" aria-expanded="false"><svg class="i"><use href="#i-menu"/></svg></button>
+      <span class="title" id="top-title">Visão geral</span>
       <span class="pulse" id="top-dot" aria-hidden="true"></span>
     </header>
 
     <main>
-      <!-- overview -->
+      <!-- visão geral -->
       <section class="page" id="page-overview" hidden>
         <div class="page-head">
-          <div class="grow"><h1>Overview</h1><div class="sub">Traffic on <span class="mono">/v1/*</span>, excluding task polls.</div></div>
+          <div class="grow"><h1>Visão geral</h1><div class="sub">Tráfego em <span class="mono">/v1/*</span>, sem consultas de acompanhamento de tarefas.</div></div>
           <div class="tools">
-            <div class="seg" id="window" role="group" aria-label="Time range">
+            <div class="seg" id="window" role="group" aria-label="Período">
               <button type="button" data-w="1h" aria-pressed="false">1h</button>
               <button type="button" data-w="24h" aria-pressed="true">24h</button>
               <button type="button" data-w="7d" aria-pressed="false">7d</button>
             </div>
-            <button class="btn" id="ov-refresh" type="button"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
+            <button class="btn" id="ov-refresh" type="button"><svg class="i"><use href="#i-refresh"/></svg>Atualizar</button>
           </div>
         </div>
         <div class="tiles" id="tiles"></div>
-        <h2>Requests over time</h2>
+        <h2>Requisições ao longo do tempo</h2>
         <div class="panel pad">
           <div id="chart"></div>
-          <div class="legend"><span><i style="background: var(--bar)"></i>Succeeded</span><span><i style="background: var(--bar-err)"></i>Errors (4xx/5xx or failed tasks)</span><span id="bucket-note"></span></div>
+          <div class="legend"><span><i style="background: var(--bar)"></i>Concluídas</span><span><i style="background: var(--bar-err)"></i>Erros (4xx/5xx ou tarefas com falha)</span><span id="bucket-note"></span></div>
         </div>
         <div class="grid2" style="margin-top: 10px;">
-          <div class="panel"><div class="cardhead">Top API keys<a class="link" href="#keys">Manage keys</a></div><div class="list" id="ov-keys"></div></div>
-          <div class="panel"><div class="cardhead">Accounts<a class="link" href="#accounts">View all</a></div><div class="list" id="ov-accounts"></div></div>
-          <div class="panel"><div class="cardhead">Theo model</div><div class="list" id="ov-models"></div></div>
-          <div class="panel"><div class="cardhead">Theo status code</div><div class="list" id="ov-status"></div></div>
+          <div class="panel"><div class="cardhead">Principais chaves de API<a class="link" href="#keys">Gerenciar chaves</a></div><div class="list" id="ov-keys"></div></div>
+          <div class="panel"><div class="cardhead">Contas<a class="link" href="#accounts">Ver todas</a></div><div class="list" id="ov-accounts"></div></div>
+          <div class="panel"><div class="cardhead">Por modelo</div><div class="list" id="ov-models"></div></div>
+          <div class="panel"><div class="cardhead">Por código de status</div><div class="list" id="ov-status"></div></div>
         </div>
       </section>
 
-      <!-- accounts -->
+      <!-- contas -->
       <section class="page" id="page-accounts" hidden>
         <div class="page-head">
-          <div class="grow"><h1>Accounts</h1><div class="sub">muse.ai accounts in the pool. An account that runs out of quota comes back when its cooldown ends.</div></div>
+          <div class="grow"><h1>Contas</h1><div class="sub">Contas do muse.ai no pool. Quando uma conta fica sem cota, ela volta automaticamente ao fim da espera.</div></div>
           <div class="tools">
-            <button class="btn" id="acc-refresh" type="button"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
-            <button class="btn" id="acc-ext-dl" type="button" title="Download the Chrome extension to import muse.ai cookies"><svg class="i" viewBox="0 0 24 24"><path d="M12 15l-4-4h3V4h2v7h3l-4 4z"/><path d="M5 18h14v2H5z"/></svg>Download extension</button>
-            <button class="btn" id="acc-bulk-toggle" type="button" title="Import many cookies at once">Bulk import</button>
+            <button class="btn" id="acc-refresh" type="button"><svg class="i"><use href="#i-refresh"/></svg>Atualizar</button>
+            <button class="btn" id="acc-ext-dl" type="button" title="Baixar a extensão do Chrome para importar cookies do muse.ai"><svg class="i" viewBox="0 0 24 24"><path d="M12 15l-4-4h3V4h2v7h3l-4 4z"/><path d="M5 18h14v2H5z"/></svg>Baixar extensão</button>
+            <button class="btn" id="acc-bulk-toggle" type="button" title="Importar vários cookies de uma vez">Importação em lote</button>
           </div>
         </div>
         <div class="summary" id="acc-summary"></div>
         <div class="cards" id="accounts"></div>
         <div class="bulk-import panel pad" id="bulk-import" hidden>
-          <h2 style="margin-top:0">Bulk cookie import</h2>
-          <p style="font-size:13px;color:var(--muted);margin:0 0 10px">Paste cookie strings here, one account per line, as <span class="mono">name | hatch_sess=...; hatch_gw=...;</span> or a bare cookie string. Sent to <span class="mono">/admin/accounts/import</span>.</p>
-          <textarea id="bulk-cookies" placeholder="acc-01 | hatch_sess=...; hatch_gw=...; hatch_vml=...&#10;acc-02 | hatch_sess=...; hatch_gw=...;"></textarea>
+          <h2 style="margin-top:0">Importação em lote de cookies</h2>
+          <p style="font-size:13px;color:var(--muted);margin:0 0 10px">Cole os cookies aqui, uma conta por linha, no formato <span class="mono">nome | hatch_sess=...; hatch_gw=...;</span> ou apenas os cookies. Enviado para <span class="mono">/admin/accounts/import</span>.</p>
+          <textarea id="bulk-cookies" placeholder="conta-01 | hatch_sess=...; hatch_gw=...; hatch_vml=...&#10;conta-02 | hatch_sess=...; hatch_gw=...;"></textarea>
           <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
-            <button class="btn primary" id="bulk-import-btn" type="button">Import</button>
-            <button class="btn ghost" id="bulk-cancel-btn" type="button">Close</button>
+            <button class="btn primary" id="bulk-import-btn" type="button">Importar</button>
+            <button class="btn ghost" id="bulk-cancel-btn" type="button">Fechar</button>
             <span id="bulk-result" class="result" hidden></span>
           </div>
         </div>
       </section>
 
-      <!-- keys -->
+      <!-- chaves -->
       <section class="page" id="page-keys" hidden>
         <div class="page-head">
-          <div class="grow"><h1>API Keys</h1><div class="sub">Keys clients use for <span class="mono">/v1/*</span>. The server stores only a hash — the key is shown once, when it is issued.</div></div>
-          <div class="tools"><button class="btn primary big" id="key-new" type="button"><svg class="i"><use href="#i-plus"/></svg>Issue API key</button></div>
+          <div class="grow"><h1>Chaves de API</h1><div class="sub">Chaves usadas pelos clientes em <span class="mono">/v1/*</span>. O servidor guarda apenas o hash; a chave completa aparece somente na emissão.</div></div>
+          <div class="tools"><button class="btn primary big" id="key-new" type="button"><svg class="i"><use href="#i-plus"/></svg>Emitir chave de API</button></div>
         </div>
         <div class="tiles" id="key-tiles" style="margin-bottom: 12px;"></div>
         <div class="panel">
           <div class="tablewrap">
             <table class="resp">
               <thead><tr>
-                <th>Name</th><th class="hide-sm">Key</th><th>Status</th><th class="num">Total</th><th class="num">24h</th><th class="num">Errors 24h</th><th>Last request</th><th class="hide-sm">Created</th><th></th>
+                <th>Nome</th><th class="hide-sm">Chave</th><th>Status</th><th class="num">Total</th><th class="num">24h</th><th class="num">Erros 24h</th><th>Última requisição</th><th class="hide-sm">Criada</th><th></th>
               </tr></thead>
               <tbody id="keys-body"></tbody>
             </table>
           </div>
         </div>
-        <p class="muted" style="font-size: 12px; margin: 8px 2px 0;">Figures come from the request log (kept for the configured retention period) and exclude polls. Click a row to see that key's requests.</p>
+        <p class="muted" style="font-size: 12px; margin: 8px 2px 0;">Os números vêm do registro de requisições (mantido pelo período de retenção configurado) e desconsideram consultas de acompanhamento. Clique em uma linha para ver as requisições daquela chave.</p>
       </section>
 
-      <!-- requests -->
+      <!-- requisições -->
       <section class="page" id="page-requests" hidden>
         <div class="page-head">
-          <div class="grow"><h1>Requests</h1><div class="sub">A log of each request to <span class="mono">/v1/*</span>. Click a row for details.</div></div>
-          <div class="tools"><label class="chk"><input type="checkbox" id="f-live" checked> <span class="livedot on" id="live-dot"></span> Auto refresh</label></div>
+          <div class="grow"><h1>Requisições</h1><div class="sub">Registro de cada requisição para <span class="mono">/v1/*</span>. Clique em uma linha para ver detalhes.</div></div>
+          <div class="tools"><label class="chk"><input type="checkbox" id="f-live" checked> <span class="livedot on" id="live-dot"></span> Atualização automática</label></div>
         </div>
         <div class="filters">
-          <select id="f-key" aria-label="Key"></select>
-          <select id="f-account" aria-label="Account"></select>
+          <select id="f-key" aria-label="Chave"></select>
+          <select id="f-account" aria-label="Conta"></select>
           <select id="f-status" aria-label="Status">
-            <option value="">Any status</option>
+            <option value="">Qualquer status</option>
             <option value="2xx">2xx</option>
             <option value="4xx">4xx</option>
             <option value="5xx">5xx</option>
-            <option value="failed">Errors (including failed tasks)</option>
+            <option value="failed">Erros (incluindo tarefas com falha)</option>
           </select>
-          <input type="text" id="f-path" placeholder="Path, e.g. /v1/chat" aria-label="Path prefix">
-          <label class="chk"><input type="checkbox" id="f-polls" checked> Hide polls</label>
+          <input type="text" id="f-path" placeholder="Caminho, ex.: /v1/chat" aria-label="Prefixo do caminho">
+          <label class="chk"><input type="checkbox" id="f-polls" checked> Ocultar verificações</label>
           <span id="f-chips" class="row"></span>
         </div>
         <div class="panel">
           <div class="tablewrap">
             <table>
               <thead><tr>
-                <th>Time</th><th>Method</th><th>Path</th><th class="hide-sm">Model</th><th>Key</th>
-                <th class="hide-sm">Account</th><th class="num">Status</th><th class="num">Latency</th><th class="hide-sm">Client</th>
+                <th>Horário</th><th>Método</th><th>Caminho</th><th class="hide-sm">Modelo</th><th>Chave</th>
+                <th class="hide-sm">Conta</th><th class="num">Status</th><th class="num">Latência</th><th class="hide-sm">Cliente</th>
               </tr></thead>
               <tbody id="req-body"></tbody>
             </table>
           </div>
           <div class="pager">
             <span id="req-range"></span>
-            <button class="btn sm" id="req-prev" type="button">Newer</button>
-            <button class="btn sm" id="req-next" type="button">Older</button>
+            <button class="btn sm" id="req-prev" type="button">Mais recentes</button>
+            <button class="btn sm" id="req-next" type="button">Mais antigas</button>
           </div>
         </div>
       </section>
@@ -518,7 +518,12 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   const STORE = "muse2api.adminKey";
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const PAGES = {overview: "Overview", accounts: "Accounts", keys: "API Keys", requests: "Requests"};
+  const PAGES = {overview: "Visão geral", accounts: "Contas", keys: "Chaves de API", requests: "Requisições"};
+  const DRIVER_LABEL = {browser: "navegador", mock: "simulado", http: "http"};
+  const VM_STATE_LABEL = {running: "em execução", stopped: "parada", starting: "iniciando", sleeping: "hibernando", ready: "pronta"};
+  const TASK_STATUS_LABEL = {succeeded: "concluída", failed: "falhou", cancelled: "cancelada", running: "em andamento"};
+  const driverLabel = (d) => DRIVER_LABEL[d] || d || "";
+  const vmStateLabel = (v) => VM_STATE_LABEL[v] || v || "";
   const state = {
     page: "overview", window: "24h", offset: 0, limit: 50,
     accounts: [], keys: [], builtin: [], capabilities: {}, timer: null, modalOpen: false,
@@ -534,18 +539,18 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   const getKey = () => store.get(STORE);
   const setKey = (k) => store.set(STORE, k);
   const now = () => Date.now() / 1000;
-  const fmtNum = (n) => n == null ? "–" : Number(n).toLocaleString("en-US");
-  const fmtMs = (ms) => ms == null ? "–" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
-  const fmtPct = (r) => `${(r * 100).toFixed(r && r < 0.1 ? 2 : 1)}%`;
+  const fmtNum = (n) => n == null ? "-" : Number(n).toLocaleString("pt-BR");
+  const fmtMs = (ms) => ms == null ? "-" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1).replace(".", ",")} s`;
+  const fmtPct = (r) => `${(r * 100).toFixed(r && r < 0.1 ? 2 : 1).replace(".", ",")}%`;
   const icon = (name) => `<svg class="i"><use href="#i-${name}"/></svg>`;
   function ago(ts) {
-    if (!ts) return "never used";
+    if (!ts) return "nunca usada";
     const s = Math.max(0, now() - ts);
-    if (s < 10) return "just now";
-    if (s < 60) return `${Math.floor(s)}s ago`;
-    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-    return `${Math.floor(s / 86400)}d ago`;
+    if (s < 10) return "agora";
+    if (s < 60) return `há ${Math.floor(s)}s`;
+    if (s < 3600) return `há ${Math.floor(s / 60)} min`;
+    if (s < 86400) return `há ${Math.floor(s / 3600)}h`;
+    return `há ${Math.floor(s / 86400)}d`;
   }
   function countdown(sec) {
     sec = Math.max(0, Math.ceil(sec));
@@ -556,20 +561,20 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   function clock(ts) {
     const d = new Date(ts * 1000);
     const today = new Date().toDateString() === d.toDateString();
-    return today ? d.toLocaleTimeString([], {hour12: false})
-      : d.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false});
+    return today ? d.toLocaleTimeString("pt-BR", {hour12: false})
+      : d.toLocaleString("pt-BR", {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false});
   }
-  const fullTime = (ts) => ts ? new Date(ts * 1000).toLocaleString() : "–";
+  const fullTime = (ts) => ts ? new Date(ts * 1000).toLocaleString("pt-BR") : "-";
   function statusBadge(code) {
     const cls = code >= 500 ? "b-err" : code >= 400 ? "b-warn" : "b-ok";
     return `<span class="badge plain ${cls} mono">${esc(code)}</span>`;
   }
   // Async submits answer 200 at once; the task's own outcome is what the client got.
-  const TASK_BADGE = { succeeded: ["b-ok", "ok"], failed: ["b-err", "failed"],
-                       cancelled: ["b-mute", "cancelled"] };
+  const TASK_BADGE = { succeeded: ["b-ok", "ok"], failed: ["b-err", "falhou"],
+                       cancelled: ["b-mute", "cancelada"] };
   function taskBadge(r) {
     if (r.poll || !r.task_id) return "";
-    const [cls, txt] = TASK_BADGE[r.task_status] || ["b-info", "running"];
+    const [cls, txt] = TASK_BADGE[r.task_status] || ["b-info", "em andamento"];
     return ` <span class="badge plain ${cls}">${esc(txt)}</span>`;
   }
   function accountLabel(id) {
@@ -578,7 +583,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     return a && a.label ? a.label : id;
   }
   function keyLabel(id, fallback) {
-    if (!id) return fallback || "(unauthenticated)";
+    if (!id) return fallback || "(não autenticada)";
     const k = state.keys.find((x) => x.id === id);
     return k ? k.name : (fallback || id);
   }
@@ -597,7 +602,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     const res = await fetch(path, {method: opts.method || "GET", headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined});
-    if (res.status === 401) throw new AuthError("unauthorized");
+    if (res.status === 401) throw new AuthError("não autorizado");
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
     return data;
@@ -605,7 +610,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   async function guarded(fn) {
     try { return await fn(); }
     catch (e) {
-      if (e instanceof AuthError) { setKey(""); stop(); showLogin("Admin key is invalid or has changed."); }
+      if (e instanceof AuthError) { setKey(""); stop(); showLogin("A chave de administração é inválida ou foi alterada."); }
       else toast(e.message || String(e));
     }
   }
@@ -681,9 +686,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
       if (focus) focus.focus();
     });
   }
-  const confirmBox = (title, html, label = "Confirm", danger = true) => modal({
+  const confirmBox = (title, html, label = "Confirmar", danger = true) => modal({
     title, body: html,
-    actions: [{label: "Cancel", value: null}, {label, value: true, primary: true, cls: danger ? "danger solid" : "primary"}],
+    actions: [{label: "Cancelar", value: null}, {label, value: true, primary: true, cls: danger ? "danger solid" : "primary"}],
   });
 
   // ---- login ----
@@ -702,21 +707,22 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     $("#login-btn").disabled = true;
     setKey(key);
     try { await api("/admin/status"); start(); }
-    catch (err) { setKey(""); showLogin(err instanceof AuthError ? "Admin key is incorrect." : err.message); }
+    catch (err) { setKey(""); showLogin(err instanceof AuthError ? "Chave de administração incorreta." : err.message); }
     finally { $("#login-btn").disabled = false; }
   });
 
   // ---- shared status / health ----
   function updateHealth(st, failed) {
-    let cls = "ok", text = "Healthy", sub = "";
-    if (failed) { cls = "err"; text = "Disconnected"; sub = "Could not reach /admin/status"; }
+    let cls = "ok", text = "Saudável", sub = "";
+    if (failed) { cls = "err"; text = "Desconectado"; sub = "Não foi possível acessar /admin/status"; }
     else {
       const pool = st.accounts || {}, drv = st.driver || {};
-      sub = `${fmtNum(pool.available)}/${fmtNum(pool.total)} accounts ready`;
-      if (drv.ok === false) { cls = "err"; text = "Driver error"; sub = `driver ${drv.driver || ""}`; }
-      else if (!pool.total) { cls = "warn"; text = "No accounts"; }
-      else if (!pool.available) { cls = "warn"; text = "No account is ready"; }
-      else if (pool.available < pool.total) { text = "Healthy"; }
+      const totalN = pool.total || 0;
+      sub = `${fmtNum(pool.available)}/${fmtNum(pool.total)} ${totalN === 1 ? "conta pronta" : "contas prontas"}`;
+      if (drv.ok === false) { cls = "err"; text = "Erro no driver"; sub = `driver ${driverLabel(drv.driver)}`; }
+      else if (!pool.total) { cls = "warn"; text = "Sem contas"; }
+      else if (!pool.available) { cls = "warn"; text = "Nenhuma conta pronta"; }
+      else if (pool.available < pool.total) { text = "Saudável"; }
     }
     for (const d of [$("#health-dot"), $("#top-dot")]) d.className = `pulse ${cls}`;
     $("#health-text").textContent = text;
@@ -731,27 +737,27 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     state.capabilities = st.capabilities || {};
     state.accounts = acc.data || [];
     state.pool = st.accounts || {};
-    $("#version").textContent = `v${st.version} · ${(st.driver && st.driver.driver) || ""}`;
+    $("#version").textContent = `v${st.version} · ${driverLabel(st.driver && st.driver.driver)}`;
     updateHealth(st);
     const t = now();
     const ready = state.accounts.filter((a) => accState(a, t).cls === "ok").length, total = state.accounts.length;
     const nav = $("#nav-accounts");
     nav.textContent = total ? (ready < total ? `${ready}/${total}` : total) : "";
     nav.classList.toggle("warn", ready < total);
-    nav.title = ready < total ? `${ready}/${total} accounts active` : "";
+    nav.title = ready < total ? `${ready}/${total} contas ativas` : "";
     return st;
   }
 
   // ---- accounts ----
   const isQuota = (a) => /quota|credit|out of (usage|messages)|limit reached|exhaust/i.test(a.last_error || "");
   function accState(a, t) {
-    if (!a.enabled) return {key: "disabled", label: "disabled", cls: "mute", badge: "b-mute"};
-    if (a.status === "invalid") return {key: "invalid", label: "session error", cls: "err", badge: "b-err"};
+    if (!a.enabled) return {key: "disabled", label: "desativada", cls: "mute", badge: "b-mute"};
+    if (a.status === "invalid") return {key: "invalid", label: "erro de sessão", cls: "err", badge: "b-err"};
     if (a.status === "cooling" && a.cooldown_until > t) {
-      return isQuota(a) ? {key: "quota", label: "out of quota", cls: "warn", badge: "b-warn"}
-        : {key: "cooling", label: "cooling down", cls: "info", badge: "b-info"};
+      return isQuota(a) ? {key: "quota", label: "sem cota", cls: "warn", badge: "b-warn"}
+        : {key: "cooling", label: "em espera", cls: "info", badge: "b-info"};
     }
-    return {key: "active", label: "active", cls: "ok", badge: "b-ok"};
+    return {key: "active", label: "ativa", cls: "ok", badge: "b-ok"};
   }
 
   // ---- quota & expiry helpers ----
@@ -770,15 +776,15 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     if (pct == null && !plan) return "";
     const barCls = pct != null && pct >= 100 ? "full" : pct != null && pct >= 80 ? "high" : "";
     const barW = pct != null ? Math.min(100, pct) : 0;
-    const planStr = plan ? esc(plan.replace(/\s*plan\s*$/i, "")) : "—";
+    const planStr = plan ? esc(plan.replace(/\s*plan\s*$/i, "")) : "-";
     const resetStr = resetsAt
       ? (typeof resetsAt === "string" ? esc(resetsAt.slice(0, 10)) : esc(clock(resetsAt)))
-      : "—";
+      : "-";
     const agoStr = q.checked_at ? " · " + ago(q.checked_at) : "";
     const pctStr = pct != null ? ` · ${pct}%` : "";
-    return `<div class="quota-bar" title="Quota${plan ? ": " + plan : ""}${pct != null ? ", " + pct + "% used" : ""}${resetsAt ? ", reset: " + resetStr : ""}">
+    return `<div class="quota-bar" title="Cota${plan ? ": " + plan : ""}${pct != null ? ", " + pct + "% usada" : ""}${resetsAt ? ", renovação: " + resetStr : ""}">
       <div class="qrail"><b class="${barCls}" style="width:${barW}%"></b></div>
-      <div class="qmeta"><span>${planStr}${pctStr}</span><span>reset ${resetStr}${agoStr}</span></div>
+      <div class="qmeta"><span>${planStr}${pctStr}</span><span>renova ${resetStr}${agoStr}</span></div>
     </div>`;
   }
 
@@ -797,13 +803,13 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const left = ts - now();
     const days = left / 86400;
     let cls, txt;
-    if (left <= 0) { cls = "b-err"; txt = "Cookie expired"; }
-    else if (days < 1) { cls = "b-err"; txt = `Expires in ${Math.max(1, Math.floor(left / 3600))}h`; }
-    else if (days < 3) { cls = "b-warn"; txt = `${days.toFixed(1)}d left`; }
-    else { cls = "b-mute"; txt = `${Math.round(days)}d left`; }
-    return `<div class="cookie-exp" title="Login cookie expires: ${esc(fullTime(ts))}">
+    if (left <= 0) { cls = "b-err"; txt = "Cookie expirado"; }
+    else if (days < 1) { cls = "b-err"; txt = `Expira em ${Math.max(1, Math.floor(left / 3600))}h`; }
+    else if (days < 3) { cls = "b-warn"; txt = `Restam ${days.toFixed(1).replace(".", ",")}d`; }
+    else { cls = "b-mute"; txt = `Restam ${Math.round(days)}d`; }
+    return `<div class="cookie-exp" title="Expiração do cookie de login: ${esc(fullTime(ts))}">
       <span class="badge plain ${cls}">${txt}</span>
-      <span>expires ${esc(clock(ts))}</span>
+      <span>expira em ${esc(clock(ts))}</span>
     </div>`;
   }
 
@@ -818,31 +824,31 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
           <div class="id">${esc(a.id)}</div>
         </div>
         <span class="badge ${s.badge}">${esc(s.label)}</span>
-        <label class="switch" title="${a.enabled ? "Enabled — click to disable" : "Disabled — click to enable"}"><input type="checkbox" data-act="toggle" ${a.enabled ? "checked" : ""} aria-label="Enable account ${esc(name)}"><span></span></label>
+        <label class="switch" title="${a.enabled ? "Ativada (clique para desativar)" : "Desativada (clique para ativar)"}"><input type="checkbox" data-act="toggle" ${a.enabled ? "checked" : ""} aria-label="Ativar conta ${esc(name)}"><span></span></label>
       </div>
       <dl class="metrics">
-        <div><dt>Succeeded</dt><dd>${fmtNum(a.success_count)}</dd></div>
-        <div><dt>Failed</dt><dd>${a.fail_count ? `<span class="f">${fmtNum(a.fail_count)}</span>` : "0"}</dd></div>
-        <div><dt>Last used</dt><dd title="${esc(fullTime(a.last_used_at))}" data-ago="${esc(a.last_used_at || 0)}">${esc(ago(a.last_used_at))}</dd></div>
+        <div><dt>Concluídas</dt><dd>${fmtNum(a.success_count)}</dd></div>
+        <div><dt>Falhas</dt><dd>${a.fail_count ? `<span class="f">${fmtNum(a.fail_count)}</span>` : "0"}</dd></div>
+        <div><dt>Último uso</dt><dd title="${esc(fullTime(a.last_used_at))}" data-ago="${esc(a.last_used_at || 0)}">${esc(ago(a.last_used_at))}</dd></div>
       </dl>
       ${cooling ? `<div class="cooldown">
           <span class="t" data-until="${esc(a.cooldown_until)}">${esc(countdown(a.cooldown_until - t))}</span>
-          <span class="w"><b>${s.key === "quota" ? "Out of quota" : "Cooling down"}</b>Available again at ${esc(new Date(a.cooldown_until * 1000).toLocaleTimeString([], {hour12: false}))}</span>
+          <span class="w"><b>${s.key === "quota" ? "Sem cota" : "Em espera"}</b>Disponível novamente às ${esc(new Date(a.cooldown_until * 1000).toLocaleTimeString("pt-BR", {hour12: false}))}</span>
         </div>` : ""}
       ${quotaSection(a)}
       ${expirySection(a)}
-      ${a.meta && a.meta.vm_wake_ok != null ? `<div class="cookie-exp" title="VM wake: ${esc(a.meta.vm_state_after || "")}">
-        <span class="badge plain ${a.meta.vm_wake_ok ? "b-ok" : "b-err"}">VM ${a.meta.vm_wake_ok ? "running" : "wake failed"}</span>
-        ${a.meta.vm_state_after ? `<span>${esc(a.meta.vm_state_after)}</span>` : ""}
+      ${a.meta && a.meta.vm_wake_ok != null ? `<div class="cookie-exp" title="Ativação da VM: ${esc(vmStateLabel(a.meta.vm_state_after))}">
+        <span class="badge plain ${a.meta.vm_wake_ok ? "b-ok" : "b-err"}">VM ${a.meta.vm_wake_ok ? "ativa" : "com falha ao acordar"}</span>
+        ${a.meta.vm_state_after ? `<span>${esc(vmStateLabel(a.meta.vm_state_after))}</span>` : ""}
       </div>` : ""}
-      ${a.last_error ? `<div class="reason" title="last_error">${esc(a.last_error)}</div>` : ""}
+      ${a.last_error ? `<div class="reason" title="Último erro">${esc(a.last_error)}</div>` : ""}
       <div class="acc-actions">
-        ${state.capabilities.renew_session ? `<button class="btn sm" type="button" data-act="renew">Renew</button>` : ""}
-        <button class="btn sm" type="button" data-act="reset" ${s.key === "active" && !a.last_error ? "disabled" : ""} title="Clear the cooldown and error, and mark the account active">Reset</button>
-        <button class="btn sm ghost" type="button" data-act="requests">Requests</button>
-        <button class="btn sm ghost" type="button" data-act="quota" title="Read the latest quota from the browser driver">Quota</button>
+        ${state.capabilities.renew_session ? `<button class="btn sm" type="button" data-act="renew">Renovar</button>` : ""}
+        <button class="btn sm" type="button" data-act="reset" ${s.key === "active" && !a.last_error ? "disabled" : ""} title="Limpar a espera e o erro, marcando a conta como ativa">Reiniciar</button>
+        <button class="btn sm ghost" type="button" data-act="requests">Requisições</button>
+        <button class="btn sm ghost" type="button" data-act="quota" title="Consultar a cota mais recente no driver do navegador">Cota</button>
         <span class="spacer"></span>
-        <button class="btn sm danger" type="button" data-act="delete">Delete</button>
+        <button class="btn sm danger" type="button" data-act="delete">Excluir</button>
       </div>
     </article>`;
   }
@@ -852,15 +858,18 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     for (const a of state.accounts) counts[accState(a, t).key] += 1;
     const chip = (k, label, badge) => counts[k] ? `<span class="badge ${badge}">${label} <b>${counts[k]}</b></span>` : "";
     $("#acc-summary").innerHTML = state.accounts.length ? [
-      chip("active", "Active", "b-ok"), chip("quota", "Out of quota", "b-warn"), chip("cooling", "Cooling down", "b-info"),
-      chip("invalid", "Session error", "b-err"), chip("disabled", "Disabled", "b-mute"),
+      chip("active", counts.active === 1 ? "Ativa" : "Ativas", "b-ok"),
+      chip("quota", "Sem cota", "b-warn"),
+      chip("cooling", "Em espera", "b-info"),
+      chip("invalid", "Erro de sessão", "b-err"),
+      chip("disabled", counts.disabled === 1 ? "Desativada" : "Desativadas", "b-mute"),
     ].join("") : "";
     // Problems first, then by label.
     const order = {quota: 0, invalid: 1, cooling: 2, active: 3, disabled: 4};
     const list = [...state.accounts].sort((a, b) => (order[accState(a, t).key] - order[accState(b, t).key])
       || (a.label || a.id).localeCompare(b.label || b.id));
     $("#accounts").innerHTML = list.map(accountCard).join("")
-      || `<div class="panel empty">No accounts yet. Add one with <span class="mono">POST /admin/accounts</span> or a cookie import.</div>`;
+      || `<div class="panel empty">Nenhuma conta ainda. Adicione uma via <span class="mono">POST /admin/accounts</span> ou importe os cookies.</div>`;
   }
   async function loadAccountsPage() { await loadAccounts(); renderAccounts(); }
 
@@ -870,7 +879,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const id = input.closest("[data-id]").dataset.id;
     guarded(async () => {
       await api(`/admin/accounts/${encodeURIComponent(id)}`, {method: "PATCH", body: {enabled: input.checked}});
-      toast(input.checked ? "Account enabled" : "Account disabled");
+      toast(input.checked ? "Conta ativada" : "Conta desativada");
       await loadAccountsPage();
     });
   });
@@ -891,7 +900,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
           const q = res.quota || {};
           const pct = q.weekly_used_pct != null ? q.weekly_used_pct
             : (q.messages_limit ? Math.round(q.messages_used / q.messages_limit * 100) : null);
-          toast(`Quota ${q.plan || "?"}: ${pct != null ? pct + "% used" : "—"}`);
+          toast(`Cota ${q.plan || "?"}: ${pct != null ? pct + "% usada" : "-"}`);
           await loadAccountsPage();
         } finally { btn.disabled = false; btn.textContent = origText; }
       });
@@ -901,15 +910,15 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
       const path = `/admin/accounts/${encodeURIComponent(id)}`;
       if (act === "delete") {
         const name = a ? (a.label || a.id) : id;
-        if (!await confirmBox("Delete account?", `<p>Permanently delete <b>${esc(name)}</b> (<span class="mono">${esc(id)}</span>) from the pool, including stored cookies. Request history is kept.</p>`, "Delete account")) return;
+        if (!await confirmBox("Excluir conta?", `<p>Excluir permanentemente <b>${esc(name)}</b> (<span class="mono">${esc(id)}</span>) do pool, incluindo os cookies armazenados? O histórico de requisições será mantido.</p>`, "Excluir conta")) return;
         await api(path, {method: "DELETE"});
-        toast("Account deleted");
+        toast("Conta excluída");
       } else {
         btn.disabled = true;
         try {
           const res = await api(`${path}/${act}`, {method: "POST"});
-          if (act === "renew") toast(res.ok ? "Session renewed" : `Renewal failed: ${res.error || "unknown error"}`);
-          else toast("Account reset");
+          if (act === "renew") toast(res.ok ? "Sessão renovada" : `Falha ao renovar: ${res.error || "erro desconhecido"}`);
+          else toast("Conta reiniciada");
         } finally { btn.disabled = false; }
       }
       await loadAccountsPage();
@@ -922,8 +931,8 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     btn.disabled = true;
     try {
       const res = await fetch("/admin/extension.zip", {headers: {Authorization: `Bearer ${getKey()}`}});
-      if (res.status === 404) { toast("This server does not include the extension"); return; }
-      if (!res.ok) { toast(`Failed to download the extension: HTTP ${res.status}`); return; }
+      if (res.status === 404) { toast("Este servidor não inclui a extensão"); return; }
+      if (!res.ok) { toast(`Falha ao baixar a extensão: HTTP ${res.status}`); return; }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -952,12 +961,14 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const btn = $("#bulk-import-btn");
     btn.disabled = true;
     const result = $("#bulk-result");
-    result.textContent = "Importing…"; result.hidden = false; result.style.color = "var(--muted)";
+    result.textContent = "Importando…"; result.hidden = false; result.style.color = "var(--muted)";
     try {
       const res = await api("/admin/accounts/import", {method: "POST", body: {accounts}});
       const ok = (res.data || []).filter((r) => r.ok).length;
       const fail = (res.data || []).filter((r) => !r.ok).length;
-      result.textContent = `✓ ${ok} account${ok === 1 ? "" : "s"} imported${fail ? ", " + fail + " failed" : ""}`;
+      const okTxt = ok === 1 ? "1 conta importada" : `${ok} contas importadas`;
+      const failTxt = fail ? (fail === 1 ? ", 1 falhou" : `, ${fail} falharam`) : "";
+      result.textContent = `✓ ${okTxt}${failTxt}`;
       result.style.color = fail ? "var(--warn)" : "var(--ok)";
       await loadAccountsPage();
     } finally { btn.disabled = false; }
@@ -984,7 +995,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     series.forEach((p, i) => {
       const x = L + i * bw + bw * 0.14, w = Math.max(1, bw * 0.72);
       const ok = p.count - p.errors;
-      const label = `${clock(p.t)}: ${p.count} requests, ${p.errors} errors`;
+      const reqTxt = p.count === 1 ? "requisição" : "requisições";
+      const errTxt = p.errors === 1 ? "erro" : "erros";
+      const label = `${clock(p.t)}: ${p.count} ${reqTxt}, ${p.errors} ${errTxt}`;
       if (p.count) {
         out += `<g><title>${esc(label)}</title>`;
         if (ok) out += `<rect x="${x}" y="${y(p.count)}" width="${w}" height="${y(p.errors) - y(p.count)}" fill="var(--bar)" rx="1"/>`;
@@ -995,11 +1008,11 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const ticks = Math.max(2, Math.floor(W / 110)), step = Math.max(1, Math.round(series.length / ticks));
     for (let i = 0; i < series.length; i += step) {
       const d = new Date(series[i].t * 1000);
-      const txt = bucket >= 3 * 3600 ? d.toLocaleDateString([], {month: "short", day: "numeric"})
-        : d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hour12: false});
+      const txt = bucket >= 3 * 3600 ? d.toLocaleDateString("pt-BR", {month: "short", day: "numeric"})
+        : d.toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit", hour12: false});
       out += `<text x="${L + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${esc(txt)}</text>`;
     }
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Requests over time">${out}</svg>`;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Requisições ao longo do tempo">${out}</svg>`;
   }
 
   function meterList(rows, label, opts = {}) {
@@ -1011,9 +1024,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
         <span class="lbl" title="${esc(label(r))}">${esc(label(r))}</span>
         <span class="meter" aria-hidden="true"><b style="width:${okW}%"></b><b class="e" style="width:${errW}%"></b></span>
         <span class="n">${fmtNum(r.count)}</span>
-        <span class="n ${r.errors ? "e" : "muted"}" title="4xx/5xx errors or failed tasks">${r.errors ? `${fmtNum(r.errors)} errors` : "–"}</span>
+        <span class="n ${r.errors ? "e" : "muted"}" title="Erros 4xx/5xx ou tarefas com falha">${r.errors ? `${fmtNum(r.errors)} ${r.errors === 1 ? "erro" : "erros"}` : "-"}</span>
       </div>`;
-    }).join("") || `<div class="empty">No requests yet</div>`;
+    }).join("") || `<div class="empty">Nenhuma requisição ainda</div>`;
   }
 
   function accountsSummary() {
@@ -1027,10 +1040,10 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
         <span class="dot ${s.cls}"></span>
         <span class="lbl" title="${esc(a.label || a.id)}">${esc(a.label || a.id)}</span>
         <span class="badge plain ${s.badge}">${esc(s.label)}${cool ? ` · <span class="mono" data-until="${esc(a.cooldown_until)}">${esc(countdown(a.cooldown_until - t))}</span>` : ""}</span>
-        <span class="n" title="succeeded / failed">${fmtNum(a.success_count)}<span class="muted">/</span><span class="${a.fail_count ? "e" : "muted"}" style="${a.fail_count ? "color:var(--err)" : ""}">${fmtNum(a.fail_count)}</span></span>
+        <span class="n" title="concluídas / falhas">${fmtNum(a.success_count)}<span class="muted">/</span><span class="${a.fail_count ? "e" : "muted"}" style="${a.fail_count ? "color:var(--err)" : ""}">${fmtNum(a.fail_count)}</span></span>
       </div>`;
-    }).join("") + (list.length > 7 ? `<div class="li muted" style="font-size:12px">+${list.length - 7} more accounts</div>` : "")
-      || `<div class="empty">No accounts</div>`;
+    }).join("") + (list.length > 7 ? `<div class="li muted" style="font-size:12px">+${list.length - 7} ${list.length - 7 === 1 ? "conta adicional" : "contas adicionais"}</div>` : "")
+      || `<div class="empty">Sem contas</div>`;
   }
 
   let lastStats = null, resizeTimer;
@@ -1045,20 +1058,23 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const [stats, st] = await Promise.all([api(`/admin/stats?window=${state.window}`), loadAccounts()]);
     const pool = st.accounts || {};
     const activeKeys = state.keys.filter((k) => !k.revoked).length;
+    const revokedKeys = state.keys.length - activeKeys;
+    const winLabel = stats.window === "1h" ? "última 1h" : `últimos ${stats.window === "24h" ? "24h" : stats.window}`;
+    const errNoun = stats.errors === 1 ? "erro" : "erros";
     $("#tiles").innerHTML = [
-      tile("Requests", fmtNum(stats.total), `last ${stats.window}`),
-      tile("Error rate", fmtPct(stats.error_rate), `${fmtNum(stats.errors)} errors · ${fmtNum(stats.server_errors)} 5xx`, stats.error_rate >= 0.1 ? "bad" : ""),
-      tile("p95 latency", fmtMs(stats.latency_ms.p95), `p50 ${fmtMs(stats.latency_ms.p50)}`),
-      tile("Accounts ready", `${fmtNum(pool.available)}/${fmtNum(pool.total)}`, `${fmtNum(pool.inflight)} in flight`, pool.total && !pool.available ? "warn" : ""),
-      tile("API keys", fmtNum(activeKeys), `active · ${fmtNum(state.keys.length - activeKeys)} revoked`),
+      tile("Requisições", fmtNum(stats.total), stats.window === "24h" ? "últimas 24h" : winLabel),
+      tile("Taxa de erro", fmtPct(stats.error_rate), `${fmtNum(stats.errors)} ${errNoun} · ${fmtNum(stats.server_errors)} 5xx`, stats.error_rate >= 0.1 ? "bad" : ""),
+      tile("Latência p95", fmtMs(stats.latency_ms.p95), `p50 ${fmtMs(stats.latency_ms.p50)}`),
+      tile("Contas prontas", `${fmtNum(pool.available)}/${fmtNum(pool.total)}`, `${fmtNum(pool.inflight)} em andamento`, pool.total && !pool.available ? "warn" : ""),
+      tile("Chaves de API", fmtNum(activeKeys), `${activeKeys === 1 ? "ativa" : "ativas"} · ${fmtNum(revokedKeys)} ${revokedKeys === 1 ? "revogada" : "revogadas"}`),
     ].join("");
     lastStats = stats;
     $("#chart").innerHTML = chart(stats.series, stats.bucket_seconds);
     const b = stats.bucket_seconds;
-    $("#bucket-note").textContent = `each bar ${b >= 3600 ? `${b / 3600}h` : `${b / 60}m`}`;
+    $("#bucket-note").textContent = `cada barra: ${b >= 3600 ? `${b / 3600}h` : `${b / 60} min`}`;
     $("#ov-keys").innerHTML = meterList(stats.by_key, (r) => keyLabel(r.key_id, r.key_name),
       {attrs: (r) => r.key_id ? `data-key="${esc(r.key_id)}" tabindex="0"` : ""});
-    $("#ov-models").innerHTML = meterList(stats.by_model, (r) => r.model || "(none)");
+    $("#ov-models").innerHTML = meterList(stats.by_model, (r) => r.model || "(nenhum)");
     $("#ov-status").innerHTML = meterList(stats.by_status, (r) => String(r.status_code));
     $("#ov-accounts").innerHTML = accountsSummary();
   }
@@ -1083,7 +1099,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   $("#ov-refresh").addEventListener("click", () => guarded(loadOverview));
 
   // ---- keys ----
-  const BUILTIN_NOTE = {legacy: "MUSE2API_API_KEY (legacy single key)", admin: "MUSE2API_ADMIN_KEY"};
+  const BUILTIN_NOTE = {legacy: "MUSE2API_API_KEY (chave única legada)", admin: "MUSE2API_ADMIN_KEY"};
   async function fetchKeys() {
     const res = await api("/admin/keys");
     // Active keys first; the server already orders by creation time.
@@ -1099,8 +1115,8 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const n = (v, cls = "") => `<td class="num ${v ? cls : "zero"}"`;
     return `${n(u.total)} data-label="Total">${fmtNum(u.total || 0)}</td>
       ${n(u.requests_24h)} data-label="24h">${fmtNum(u.requests_24h || 0)}</td>
-      ${n(u.errors_24h, "hot")} data-label="Errors 24h">${fmtNum(u.errors_24h || 0)}</td>
-      <td data-label="Last request" title="${esc(fullTime(u.last_request_at))}">${esc(u.last_request_at ? ago(u.last_request_at) : "none yet")}</td>`;
+      ${n(u.errors_24h, "hot")} data-label="Erros 24h">${fmtNum(u.errors_24h || 0)}</td>
+      <td data-label="Última requisição" title="${esc(fullTime(u.last_request_at))}">${esc(u.last_request_at ? ago(u.last_request_at) : "nenhuma ainda")}</td>`;
   }
 
   async function loadKeys() {
@@ -1108,60 +1124,61 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const all = [...state.keys, ...state.builtin].map((k) => k.usage || {});
     const sum = (f) => all.reduce((s, u) => s + (u[f] || 0), 0);
     const active = state.keys.filter((k) => !k.revoked).length;
+    const revoked = state.keys.length - active;
     const req24 = sum("requests_24h"), err24 = sum("errors_24h");
     $("#key-tiles").innerHTML = [
-      tile("Active keys", fmtNum(active), `${fmtNum(state.keys.length - active)} revoked`),
-      tile("Requests 24h", fmtNum(req24), "all keys, polls excluded"),
-      tile("Errors, 24h", fmtNum(err24), req24 ? `${fmtPct(err24 / req24)} of requests` : "–", err24 && err24 / req24 >= 0.1 ? "bad" : ""),
+      tile("Chaves ativas", fmtNum(active), `${fmtNum(revoked)} ${revoked === 1 ? "revogada" : "revogadas"}`),
+      tile("Requisições 24h", fmtNum(req24), "todas as chaves, sem verificações"),
+      tile("Erros, 24h", fmtNum(err24), req24 ? `${fmtPct(err24 / req24)} das requisições` : "-", err24 && err24 / req24 >= 0.1 ? "bad" : ""),
     ].join("");
-    const statusBadgeK = (k) => k.revoked ? `<span class="badge b-err">revoked</span>` : `<span class="badge b-ok">active</span>`;
-    const rows = state.keys.map((k) => `<tr class="click" data-id="${esc(k.id)}" tabindex="0" title="View requests for ${esc(k.name)}">
+    const statusBadgeK = (k) => k.revoked ? `<span class="badge b-err">revogada</span>` : `<span class="badge b-ok">ativa</span>`;
+    const rows = state.keys.map((k) => `<tr class="click" data-id="${esc(k.id)}" tabindex="0" title="Ver requisições de ${esc(k.name)}">
         <td class="cell-name"><div><b>${esc(k.name)}</b>${k.note ? `<div class="sub" title="${esc(k.note)}">${esc(k.note)}</div>` : ""}</div><span class="m-status">${statusBadgeK(k)}</span></td>
-        <td class="mono hide-sm" data-label="Key">${esc(k.prefix)}…</td>
+        <td class="mono hide-sm" data-label="Chave">${esc(k.prefix)}…</td>
         <td class="cell-status" data-label="Status">${statusBadgeK(k)}</td>
         ${usageCells(k.usage)}
-        <td class="hide-sm" data-label="Created" title="${esc(fullTime(k.created_at))}">${esc(ago(k.created_at))}</td>
+        <td class="hide-sm" data-label="Criada" title="${esc(fullTime(k.created_at))}">${esc(ago(k.created_at))}</td>
         <td class="actions"><div class="row">
-          <button class="btn sm" type="button" data-act="edit">Rename</button>
-          <button class="btn sm" type="button" data-act="${k.revoked ? "unrevoke" : "revoke"}">${k.revoked ? "Restore" : "Revoke"}</button>
-          <button class="btn sm danger" type="button" data-act="delete">Delete</button>
+          <button class="btn sm" type="button" data-act="edit">Renomear</button>
+          <button class="btn sm" type="button" data-act="${k.revoked ? "unrevoke" : "revoke"}">${k.revoked ? "Restaurar" : "Revogar"}</button>
+          <button class="btn sm danger" type="button" data-act="delete">Excluir</button>
         </div></td>
-      </tr>`).join("") || `<tr><td colspan="9" class="empty" style="grid-column:1/-1">No keys yet. Click <b>Issue API key</b> to create the first one.</td></tr>`;
-    const builtin = state.builtin.map((b) => `<tr class="click builtin" data-id="${esc(b.id)}" tabindex="0" title="View requests for ${esc(b.name)}">
-        <td class="cell-name"><div><b>${esc(b.name)}</b><div class="sub">${esc(BUILTIN_NOTE[b.id] || "")}</div></div><span class="m-status"><span class="badge b-mute">built-in</span></span></td>
-        <td class="mono hide-sm muted" data-label="Key">env</td>
-        <td class="cell-status" data-label="Status"><span class="badge b-mute">built-in</span></td>
+      </tr>`).join("") || `<tr><td colspan="9" class="empty" style="grid-column:1/-1">Nenhuma chave ainda. Clique em <b>Emitir chave de API</b> para criar a primeira.</td></tr>`;
+    const builtin = state.builtin.map((b) => `<tr class="click builtin" data-id="${esc(b.id)}" tabindex="0" title="Ver requisições de ${esc(b.name)}">
+        <td class="cell-name"><div><b>${esc(b.name)}</b><div class="sub">${esc(BUILTIN_NOTE[b.id] || "")}</div></div><span class="m-status"><span class="badge b-mute">integrada</span></span></td>
+        <td class="mono hide-sm muted" data-label="Chave">variável</td>
+        <td class="cell-status" data-label="Status"><span class="badge b-mute">integrada</span></td>
         ${usageCells(b.usage)}
-        <td class="hide-sm muted" data-label="Created">–</td>
-        <td class="actions muted" style="font-size:12px">read only</td>
+        <td class="hide-sm muted" data-label="Criada">-</td>
+        <td class="actions muted" style="font-size:12px">somente leitura</td>
       </tr>`).join("");
-    $("#keys-body").innerHTML = rows + (builtin ? `<tr class="sep"><td colspan="9">Built-in identities</td></tr>${builtin}` : "");
+    $("#keys-body").innerHTML = rows + (builtin ? `<tr class="sep"><td colspan="9">Identidades integradas</td></tr>${builtin}` : "");
   }
 
-  async function keyForm(title, k = {}, submit = "Save") {
+  async function keyForm(title, k = {}, submit = "Salvar") {
     return modal({
       title,
-      body: `<label class="f">Name<input type="text" id="kf-name" maxlength="100" value="${esc(k.name || "")}" placeholder="e.g. alice-laptop, n8n-prod" autocomplete="off"></label>
-        <label class="f">Note <span class="hint">optional — who uses it, and for what</span><input type="text" id="kf-note" maxlength="500" value="${esc(k.note || "")}" autocomplete="off"></label>`,
-      actions: [{label: "Cancel", value: null},
+      body: `<label class="f">Nome<input type="text" id="kf-name" maxlength="100" value="${esc(k.name || "")}" placeholder="ex.: notebook-alison, n8n-prod" autocomplete="off"></label>
+        <label class="f">Observação <span class="hint">opcional: quem usa e para quê</span><input type="text" id="kf-note" maxlength="500" value="${esc(k.note || "")}" autocomplete="off"></label>`,
+      actions: [{label: "Cancelar", value: null},
         {label: submit, primary: true, cls: "primary",
          collect: () => ({name: $("#kf-name").value.trim(), note: $("#kf-note").value.trim()}),
-         check: (v) => v.name ? "" : "A name is required."}],
+         check: (v) => v.name ? "" : "O nome é obrigatório."}],
     });
   }
 
   $("#key-new").addEventListener("click", () => guarded(async () => {
-    const form = await keyForm("Issue a new API key", {}, "Issue key");
+    const form = await keyForm("Emitir nova chave de API", {}, "Emitir chave");
     if (!form) return;
     const res = await api("/admin/keys", {method: "POST", body: form});
     await loadKeys();
     await modal({
-      title: `Issued key “${res.key.name}”`,
-      body: `<div class="warnbox"><b>Copy this key now.</b> This is the only time it is shown — the server stores only a hash and cannot show it again.</div>
-        <div class="secret"><input type="text" id="new-key" readonly value="${esc(res.api_key)}" aria-label="New API key" spellcheck="false">
-        <button class="btn primary" type="button" id="copy-key">${icon("copy")}Copy</button></div>
+      title: `Chave emitida: "${res.key.name}"`,
+      body: `<div class="warnbox"><b>Copie esta chave agora.</b> Esta é a única vez que ela é exibida, pois o servidor guarda apenas o hash e não consegue mostrá-la novamente.</div>
+        <div class="secret"><input type="text" id="new-key" readonly value="${esc(res.api_key)}" aria-label="Nova chave de API" spellcheck="false">
+        <button class="btn primary" type="button" id="copy-key">${icon("copy")}Copiar</button></div>
         <div class="usage-hint">Authorization: Bearer ${esc(res.api_key.slice(0, 12))}…</div>`,
-      actions: [{label: "I have saved the key", value: null, primary: true, cls: ""}],
+      actions: [{label: "Já salvei a chave", value: null, primary: true, cls: ""}],
     });
   }));
   // The copy button lives inside the modal body, which is re-rendered per modal.
@@ -1173,7 +1190,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     let ok = false;
     try { await navigator.clipboard.writeText(input.value); ok = true; }
     catch { try { ok = document.execCommand("copy"); } catch {} }
-    btn.innerHTML = ok ? `${icon("copy")}Copied` : "Copy it manually";
+    btn.innerHTML = ok ? `${icon("copy")}Copiada` : "Copie manualmente";
   });
 
   function openKeyRequests(id) { go("requests", {key: id}); }
@@ -1193,25 +1210,25 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
       const ident = `<b>${esc(k.name)}</b> (<span class="mono">${esc(k.prefix)}…</span>)`;
       switch (btn.dataset.act) {
         case "edit": {
-          const form = await keyForm("Rename key", k);
+          const form = await keyForm("Renomear chave", k);
           if (!form) return;
           await api(path, {method: "PATCH", body: form});
-          toast("Key updated");
+          toast("Chave atualizada");
           break;
         }
         case "revoke":
-          if (!await confirmBox("Revoke key?", `<p>Every request using ${ident} will get 401 until the key is restored.</p>`, "Revoke")) return;
+          if (!await confirmBox("Revogar chave?", `<p>Todas as requisições que usarem ${ident} receberão erro 401 até a chave ser restaurada.</p>`, "Revogar")) return;
           await api(path, {method: "PATCH", body: {revoked: true}});
-          toast("Key revoked");
+          toast("Chave revogada");
           break;
         case "unrevoke":
           await api(path, {method: "PATCH", body: {revoked: false}});
-          toast("Key restored");
+          toast("Chave restaurada");
           break;
         case "delete":
-          if (!await confirmBox("Delete key?", `<p>Permanently delete ${ident}? Clients using it will get 401. Request history stays in the log.</p>`, "Delete key")) return;
+          if (!await confirmBox("Excluir chave?", `<p>Excluir permanentemente ${ident}? Os clientes que a usam receberão erro 401. O histórico de requisições continua no registro.</p>`, "Excluir chave")) return;
           await api(path, {method: "DELETE"});
-          toast("Key deleted");
+          toast("Chave excluída");
           break;
       }
       await loadKeys();
@@ -1222,9 +1239,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   function fillFilterOptions() {
     const keySel = $("#f-key"), accSel = $("#f-account");
     const keyVal = keySel.value || state.pendingKey || "", accVal = accSel.value || state.pendingAccount || "";
-    keySel.innerHTML = `<option value="">Any key</option><option value="legacy">legacy</option><option value="admin">admin</option>`
-      + state.keys.map((k) => `<option value="${esc(k.id)}">${esc(k.name)}${k.revoked ? " (revoked)" : ""}</option>`).join("");
-    accSel.innerHTML = `<option value="">Any account</option>`
+    keySel.innerHTML = `<option value="">Qualquer chave</option><option value="legacy">legada (legacy)</option><option value="admin">admin</option>`
+      + state.keys.map((k) => `<option value="${esc(k.id)}">${esc(k.name)}${k.revoked ? " (revogada)" : ""}</option>`).join("");
+    accSel.innerHTML = `<option value="">Qualquer conta</option>`
       + state.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.label || a.id)}</option>`).join("");
     for (const [sel, val] of [[keySel, keyVal], [accSel, accVal]]) {
       sel.value = val;
@@ -1242,8 +1259,8 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   function renderChips() {
     const chips = [];
     const k = $("#f-key").value, a = $("#f-account").value;
-    if (k) chips.push(`<span class="chip">Key: ${esc(keyLabel(k, k))}<button type="button" data-clear="f-key" aria-label="Clear key filter">${icon("x")}</button></span>`);
-    if (a) chips.push(`<span class="chip">Account: ${esc(accountLabel(a))}<button type="button" data-clear="f-account" aria-label="Clear account filter">${icon("x")}</button></span>`);
+    if (k) chips.push(`<span class="chip">Chave: ${esc(keyLabel(k, k))}<button type="button" data-clear="f-key" aria-label="Limpar filtro de chave">${icon("x")}</button></span>`);
+    if (a) chips.push(`<span class="chip">Conta: ${esc(accountLabel(a))}<button type="button" data-clear="f-account" aria-label="Limpar filtro de conta">${icon("x")}</button></span>`);
     $("#f-chips").innerHTML = chips.join("");
   }
   $("#f-chips").addEventListener("click", (e) => {
@@ -1269,33 +1286,33 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     $("#req-body").innerHTML = res.data.map((r, i) => `<tr class="click" data-i="${i}" tabindex="0">
         <td class="mono" title="${esc(fullTime(r.ts))}">${esc(clock(r.ts))}</td>
         <td class="mono">${esc(r.method)}</td>
-        <td class="mono trunc" title="${esc(r.path)}">${esc(r.path)}${r.stream ? ` <span class="badge plain b-mute">stream</span>` : ""}${r.poll ? ` <span class="badge plain b-mute">poll</span>` : ""}</td>
+        <td class="mono trunc" title="${esc(r.path)}">${esc(r.path)}${r.stream ? ` <span class="badge plain b-mute">stream</span>` : ""}${r.poll ? ` <span class="badge plain b-mute">verificação</span>` : ""}</td>
         <td class="hide-sm">${esc(r.model || "")}</td>
         <td>${esc(r.key_name || "")}</td>
         <td class="hide-sm trunc">${esc(accountLabel(r.account_id))}</td>
         <td class="num" title="${esc(r.error || "")}">${statusBadge(r.status_code)}${taskBadge(r)}</td>
         <td class="num">${esc(fmtMs(r.latency_ms))}</td>
         <td class="hide-sm mono">${esc(r.client_ip || "")}</td>
-      </tr>`).join("") || `<tr><td colspan="9" class="empty">No requests match the filters.</td></tr>`;
+      </tr>`).join("") || `<tr><td colspan="9" class="empty">Nenhuma requisição corresponde aos filtros.</td></tr>`;
     const end = state.offset + res.data.length;
-    $("#req-range").textContent = res.total ? `${state.offset + 1}–${end} / ${fmtNum(res.total)}` : "";
+    $("#req-range").textContent = res.total ? `${state.offset + 1}-${end} de ${fmtNum(res.total)}` : "";
     $("#req-prev").disabled = state.offset === 0;
     $("#req-next").disabled = end >= res.total;
   }
 
   function showRequest(r) {
     const fields = [
-      ["ID", r.id], ["Time", fullTime(r.ts)], ["Method", r.method], ["Path", r.path],
-      ["Status", r.status_code], ["Latency", fmtMs(r.latency_ms)], ["Stream", r.stream ? "yes" : "no"],
-      ["Poll", r.poll ? "yes" : "no"], ["Model", r.model], ["Key", r.key_name ? `${r.key_name} (${r.key_id})` : ""],
-      ["Account", r.account_id ? `${accountLabel(r.account_id)} (${r.account_id})` : ""],
-      ["Task", r.task_id ? `${r.task_id} · ${r.task_status || "running"}${r.task_ms != null ? ` · ${fmtMs(r.task_ms)}` : ""}` : ""], ["Client IP", r.client_ip], ["User agent", r.user_agent],
+      ["ID", r.id], ["Horário", fullTime(r.ts)], ["Método", r.method], ["Caminho", r.path],
+      ["Status", r.status_code], ["Latência", fmtMs(r.latency_ms)], ["Stream", r.stream ? "sim" : "não"],
+      ["Verificação (poll)", r.poll ? "sim" : "não"], ["Modelo", r.model], ["Chave", r.key_name ? `${r.key_name} (${r.key_id})` : ""],
+      ["Conta", r.account_id ? `${accountLabel(r.account_id)} (${r.account_id})` : ""],
+      ["Tarefa", r.task_id ? `${r.task_id} · ${TASK_STATUS_LABEL[r.task_status] || r.task_status || "em andamento"}${r.task_ms != null ? ` · ${fmtMs(r.task_ms)}` : ""}` : ""], ["IP do cliente", r.client_ip], ["User-Agent", r.user_agent],
     ];
     modal({
       title: `${r.method} ${r.path}`, wide: true,
       body: `${r.error ? `<div class="errbox">${esc(r.error)}</div>` : ""}
-        <dl class="kv">${fields.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v == null || v === "" ? "–" : v)}</dd>`).join("")}</dl>`,
-      actions: [{label: "Close", value: null, primary: true, cls: "primary"}],
+        <dl class="kv">${fields.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v == null || v === "" ? "-" : v)}</dd>`).join("")}</dl>`,
+      actions: [{label: "Fechar", value: null, primary: true, cls: "primary"}],
     });
   }
   $("#req-body").addEventListener("click", (e) => {
@@ -1354,7 +1371,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     }
     for (const p of Object.keys(loaders)) $(`#page-${p}`).hidden = p !== page;
     $("#top-title").textContent = PAGES[page];
-    document.title = `${PAGES[page]} · muse2api dashboard`;
+    document.title = `${PAGES[page]} · Painel muse2api`;
     store.set("muse2api.page", page);
     setDrawer(false);
     guarded(loaders[page]);
