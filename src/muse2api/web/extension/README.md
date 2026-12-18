@@ -40,19 +40,26 @@ expiry.
 
 ## Permissions
 
-- `cookies` — read muse.ai cookies.
-- `storage` — persist the gateway URL and key between sessions (never the
-  cookies themselves).
+- `cookies` — read muse.ai cookies and listen for refreshed session cookies.
+- `storage` — persist the gateway URL, admin key, and sync settings between sessions (never the cookies themselves).
+- `alarms` — schedule periodic background syncs when Auto-sync is enabled.
 - `https://muse.ai/*`, `https://*.muse.ai/*` — read cookies for this domain.
 - Optional: your gateway URL (requested at save time so the extension can POST
   to it). Only the specific origin you configure is requested.
 
+## Auto-sync and multi-account
+
+Enable **Auto-sync cookies** in the popup from a regular (non-Incognito) window to push updated `muse.ai` cookies automatically on cookie changes (debounced) and at the selected interval (default 6h). Re-importing with the same label updates the existing account in place (`upsert: true`); importing with a new label creates a separate account in the pool.
+
 ## Cookie lifetime
 
-When present, the shortest-lived core cookie is `hatch_vml` (roughly 2 days);
-otherwise `hatch_sess` (roughly 30 days).
-Re-import (one click) when the Accounts page shows an expiry warning.
+muse.ai ends a login 30 days after sign-in, and nothing the gateway does extends
+it: the session endpoint re-issues only `hatch_vml` (2 days, renewed every
+keepalive), and the `hatch_sess` copies muse.ai re-issues later carry a fresh
+30-day expiry that the server does not honour. The Accounts page therefore shows
+the sign-in expiry of `hatch_sess` / `hatch_native_auth_device` (whichever is
+earlier). Sign in again and re-import (one click) before it runs out.
 
 ## Languages
 
-The popup is available in English, Tiếng Việt, and 中文. Select in the popup.
+The popup is available in English, Português, Tiếng Việt, and 中文. Select in the popup.

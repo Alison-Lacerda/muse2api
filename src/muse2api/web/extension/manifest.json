@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "__MSG_extDesc__",
   "default_locale": "en",
-  "permissions": ["cookies", "storage", "activeTab"],
+  "permissions": ["cookies", "storage", "activeTab", "alarms"],
   "host_permissions": [
     "https://muse.ai/*",
     "https://*.muse.ai/*"
@@ -13,6 +13,9 @@
     "http://*/*",
     "https://*/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_title": "__MSG_extName__",
     "default_popup": "popup.html"

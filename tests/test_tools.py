@@ -230,3 +230,105 @@ def test_api_tool_calling_stream(client: TestClient, auth: dict[str, str], monke
     chunks = [json.loads(x) for x in lines[:-1]]
     assert any(c["choices"] and c["choices"][0]["finish_reason"] == "tool_calls" for c in chunks)
     assert any(c["choices"] and "tool_calls" in c["choices"][0]["delta"] for c in chunks)
+
+
+def test_extract_tool_calls_drops_page_language_label():
+    """The muse.ai page renders the fence language as a header label line."""
+    text = 'json\n\n```\n{"tool_calls": [{"name": "terminal", "arguments": {"command": "ls"}}]}\n```'
+    calls, remaining = extract_tool_calls(text, ["terminal"])
+    assert calls is not None and calls[0]["function"]["name"] == "terminal"
+    assert remaining is None
+
+
+def test_extract_tool_calls_variable_fence_with_nested_backticks():
+    text = (
+        "Writing file:\n"
+        "````json\n"
+        '{"name": "write_file", "arguments": {"path": "a.md", "content": "```py\\nx = 1\\n```"}}\n'
+        "````"
+    )
+    calls, remaining = extract_tool_calls(text, ["write_file"])
+    assert calls is not None and len(calls) == 1
+    args = json.loads(calls[0]["function"]["arguments"])
+    assert args["content"] == "```py\nx = 1\n```"
+    assert remaining == "Writing file:"
+
+
+_INLINE_CALL = '{"tool_calls": [{"name": "terminal", "arguments": {"command": "ls"}}]}'
+
+
+@pytest.mark.parametrize("text", [
+    f"`json {_INLINE_CALL}`",
+    f"```json {_INLINE_CALL}```",
+    f"json {_INLINE_CALL}",
+])
+def test_extract_tool_calls_inline_code_fence(text: str):
+    calls, remaining = extract_tool_calls(text, ["terminal"])
+    assert calls is not None and len(calls) == 1
+    assert calls[0]["function"]["name"] == "terminal"
+    assert remaining is None
+
+
+def test_extract_tool_calls_mixed_xml_and_fence_in_order():
+    text = (
+        '```json\n{"name": "terminal", "arguments": {"command": "pwd"}}\n```\n'
+        'between\n'
+        '<tool_call>{"name": "read_file", "arguments": {"path": "README.md"}}</tool_call>'
+    )
+    calls, remaining = extract_tool_calls(text, ["terminal", "read_file"])
+    assert calls is not None and len(calls) == 2
+    assert [c["function"]["name"] for c in calls] == ["terminal", "read_file"]
+    assert remaining == "between"
+
+
+def test_tool_choice_none_disables_tools_and_keeps_conversation_hint(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch,
+):
+    from muse2api.drivers.base import ChatRequest
+
+    seen: list[ChatRequest] = []
+
+    async def spy_stream(account, req):
+        seen.append(req)
+        yield '<tool_call>{"name": "terminal", "arguments": {"command": "pwd"}}</tool_call>'
+
+    monkeypatch.setattr(getattr(client.app, "state").services.gateway.driver, "chat_stream", spy_stream)
+    r = client.post(
+        "/v1/chat/completions",
+        headers={**auth, "X-Session-Id": "sess-tools-none"},
+        json={
+            "messages": [{"role": "user", "content": "describe tools"}],
+            "tools": [{"type": "function", "function": {"name": "terminal"}}],
+            "tool_choice": "none",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["choices"][0]["finish_reason"] == "stop"
+    assert "tool_calls" not in body["choices"][0]["message"]
+    assert "<tool_call>" not in seen[0].prompt
+    assert seen[0].conversation_hint == "legacy:sess-tools-none"
+
+
+def test_tools_preserve_conversation_hint_for_thread_reuse(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch,
+):
+    from muse2api.drivers.base import ChatRequest
+
+    seen: list[ChatRequest] = []
+
+    async def spy_stream(account, req):
+        seen.append(req)
+        yield "ok"
+
+    monkeypatch.setattr(getattr(client.app, "state").services.gateway.driver, "chat_stream", spy_stream)
+    r = client.post(
+        "/v1/chat/completions",
+        headers={**auth, "X-Session-Id": "sess-tools-reuse"},
+        json={
+            "messages": [{"role": "user", "content": "check repo"}],
+            "tools": [{"type": "function", "function": {"name": "terminal"}}],
+        },
+    )
+    assert r.status_code == 200
+    assert seen[0].conversation_hint == "legacy:sess-tools-reuse"

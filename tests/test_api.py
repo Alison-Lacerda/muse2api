@@ -591,3 +591,93 @@ async def test_browser_set_cookies_host_prefix_uses_url():
     host = by_name["__Host-hatch_one_tap"]  # type: ignore[unsupported-operation]
     assert "domain" not in host  # type: ignore[not-iterable]
     assert host["url"] == "https://muse.ai/" and host["path"] == "/" and host["secure"]  # type: ignore[unsupported-operation]
+
+
+def test_admin_accounts_upsert_updates_existing_and_allows_second_account(
+    settings: Settings,
+) -> None:
+    from typing import Any, cast
+
+    from fastapi.testclient import TestClient
+
+    from muse2api.accounts.model import AccountStatus
+    from muse2api.app import create_app
+    from muse2api.drivers.mock import MockDriver
+
+    released: list[str] = []
+
+    class _SpyMock(MockDriver):
+        async def release_account(self, account_id: str) -> None:
+            released.append(account_id)
+
+    admin_hdr = {"Authorization": f"Bearer {settings.admin_key}"}
+    with TestClient(create_app(settings, _SpyMock(delay=0))) as c:
+        r1 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-main",
+            "cookies": {"hatch_sess": "s1", "hatch_native_auth_device": "d1"},
+            "cookie_expires": {"hatch_sess": 1800000000},
+            "upsert": True,
+        })
+        assert r1.status_code == 200 and r1.json()["updated"] is False
+        acc1_id = r1.json()["account"]["id"]
+
+        # Simulate the account going INVALID and cooling before auto-sync runs again.
+        pool = cast(Any, c.app).state.services.pool
+        acc1 = pool.get(acc1_id)
+        acc1.status = AccountStatus.INVALID
+        acc1.cooldown_until = 9999999999.0
+        acc1.last_error = "expired"
+        acc1.meta["auth_failures"] = 3
+
+        # Same account_id / label updates in place and releases old tabs when cookies change.
+        r2 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "MUSE-MAIN",
+            "account_id": acc1_id,
+            "cookies": {"hatch_sess": "s2", "hatch_native_auth_device": "d1"},
+            "cookie_expires": {"hatch_sess": 1801000000},
+            "upsert": True,
+        })
+        assert r2.status_code == 200
+        body2 = r2.json()
+        assert body2["updated"] is True
+        assert body2["account"]["id"] == acc1_id
+        assert body2["account"]["status"] == "active"
+        assert body2["account"]["cooldown_until"] == 0.0
+        assert body2["account"]["last_error"] is None
+        assert "auth_failures" not in body2["account"]["meta"]
+        assert released == [acc1_id]
+
+        # Changing label to a second account name must NOT overwrite acc1_id.
+        r3 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-backup",
+            "account_id": acc1_id,
+            "cookies": {"hatch_sess": "s3", "hatch_native_auth_device": "d2"},
+            "upsert": True,
+        })
+        assert r3.status_code == 200
+        assert r3.json()["updated"] is False
+        assert r3.json()["account"]["id"] != acc1_id
+        listed = c.get("/admin/accounts", headers=admin_hdr).json()["data"]
+        assert len(listed) == 2
+
+
+def test_bundled_extension_zip_v1_2_autosync(client: TestClient, admin: dict[str, str]) -> None:
+    import io
+    import zipfile
+
+    r = client.get("/admin/extension.zip", headers=admin)
+    assert r.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        names = set(zf.namelist())
+        for expected in (
+            "muse2api-extension/manifest.json",
+            "muse2api-extension/background.js",
+            "muse2api-extension/sync.js",
+            "muse2api-extension/popup.html",
+            "muse2api-extension/popup.js",
+        ):
+            assert expected in names
+        manifest = json.loads(zf.read("muse2api-extension/manifest.json"))
+    assert manifest["version"] == "1.2.0"
+    assert "alarms" in manifest["permissions"]
+    assert manifest["background"]["service_worker"] == "background.js"

@@ -115,7 +115,13 @@ def create_app(settings: Settings | None = None, driver: MuseDriver | None = Non
         keepalive = None
         if settings.keepalive_enabled and services.driver.capabilities.renew_session:
             keepalive = asyncio.create_task(
-                keepalive_loop(services.pool, services.driver, settings.keepalive_interval),
+                keepalive_loop(
+                    services.pool,
+                    services.driver,
+                    settings.keepalive_interval,
+                    auth_failure_threshold=settings.keepalive_auth_failure_threshold,
+                    invalid_retry_interval=settings.keepalive_invalid_retry_interval,
+                ),
             )
         log.info("muse2api %s ready (driver=%s)", __version__, services.driver.name)
         try:

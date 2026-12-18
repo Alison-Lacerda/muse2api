@@ -71,6 +71,8 @@ class AccountCreate(BaseModel):
     cookies: dict[str, str] | str | list[dict[str, Any]]
     cookie_expires: dict[str, int] = Field(default_factory=dict)
     enabled: bool = True
+    account_id: str | None = None
+    upsert: bool = False
 
 
 class AccountsImportRequest(BaseModel):

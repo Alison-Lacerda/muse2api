@@ -52,7 +52,7 @@ from ..base import (
 )
 from . import dom, html_markdown
 from .cdp import CDPError, CDPSession
-from .chromium import ChromiumProcess, find_chromium
+from .chromium import ChromiumProcess, blocked_url_patterns, find_chromium
 from .html_markdown import html_to_markdown
 
 log = logging.getLogger(__name__)
@@ -229,6 +229,8 @@ class BrowserDriver(MuseDriver):
             exe, self.settings.cdp_port, self.settings.profile_dir,
             headless=self.settings.headless, proxy=self.settings.browser_proxy,
             data_dir=self.settings.data_dir,
+            block_hosts=self.settings.block_hosts,
+            site_isolation=self.settings.browser_site_isolation,
         )
         ws_url = await self._chromium.start()
         self._browser = await CDPSession.connect(ws_url)
@@ -395,6 +397,13 @@ class BrowserDriver(MuseDriver):
         )
         for domain in ("Page", "Runtime", "Network"):
             await session.send(f"{domain}.enable")
+        if hosts := self.settings.block_hosts:
+            # Backs up --host-resolver-rules, which a browser proxy bypasses.
+            with contextlib.suppress(CDPError, TimeoutError):
+                await session.send(
+                    "Network.setBlockedURLs",
+                    {"urls": blocked_url_patterns(hosts)},
+                )
         await session.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
         await session.send("Page.setWebLifecycleState", {"state": "active"})
         await self._set_cookies(session, account)
@@ -427,10 +436,31 @@ class BrowserDriver(MuseDriver):
                     )
 
     @staticmethod
-    async def _set_cookies(session: CDPSession, account: Account) -> None:
+    async def _read_cookies(session: CDPSession) -> tuple[dict[str, str], dict[str, int]]:
+        """muse.ai cookies of the tab's browser context: values, and expiries of the
+        ones that have one (session cookies report -1)."""
+        res = await session.send("Network.getCookies", {"urls": [f"{muse.SITE}/"]})
+        values: dict[str, str] = {}
+        expires: dict[str, int] = {}
+        for c in res.get("cookies") or []:
+            name, value = c.get("name"), c.get("value")
+            if not name or not value:
+                continue
+            values[name] = value
+            if (exp := c.get("expires") or -1) > 0:
+                expires[name] = int(exp)
+        return values, expires
+
+    @staticmethod
+    async def _set_cookies(
+        session: CDPSession,
+        account: Account,
+        *,
+        only: set[str] | None = None,
+    ) -> None:
         floor = time.time() + 3600
         for name, value in account.cookies.items():
-            if not value:
+            if not value or (only is not None and name not in only):
                 continue
             exp = account.cookie_expires.get(name) or 0
             params = {
@@ -1469,27 +1499,90 @@ class BrowserDriver(MuseDriver):
                 idle.append(tab)
         return idle
 
+    async def release_account(self, account_id: str) -> None:
+        """Close every tab of ``account_id`` and stop warming it.
+
+        Called when the account is removed, disabled or given new cookies. Idle tabs
+        close now; a tab serving a request is marked stale and closes at check-in. The
+        last tab to close disposes of the account's browser context."""
+        task = self._warming.pop(account_id, None)
+        if task and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+        self._quota_cache.pop(account_id, None)
+        self._quota_locks.pop(account_id, None)
+        async with self._tab_cond:
+            tabs = list(self._tabs.get(account_id, []))
+            idle: list[Tab] = []
+            for tab in tabs:
+                tab.stale = True
+                if not tab.busy:
+                    idle.append(tab)
+        for tab in idle:
+            await self._close_tab(tab)
+        if tabs:
+            log.info("released account %s: closed %d idle tab(s), %d closing after use",
+                     account_id, len(idle), len(tabs) - len(idle))
+
     async def renew_session(self, account: Account) -> SessionInfo:
-        info = await muse.renew_session(account.cookies)
-        # Cookies live in the account's browser context, so writing the rotated ones
-        # through any open tab updates every tab and keeps hot and warm pages alive.
         async with self._tab_cond:
             live = self._live_tabs(account)
+        jar, expires = dict(account.cookies), dict(account.cookie_expires)
+        tracked = set(muse.SESSION_COOKIES) | set(muse.OPTIONAL_SESSION_COOKIES) | set(account.cookies)
         if live:
+            # The session endpoint only rotates the short hatch_vml (48h). muse.ai also
+            # re-issues hatch_sess to its own page now and then, so the current value
+            # exists only in the browser context: start from it, so the saved account
+            # holds the jar the page is actually using.
+            with contextlib.suppress(CDPError, TimeoutError):
+                seen, seen_exp = await self._read_cookies(live[0].session)
+                for name in tracked:
+                    if name not in seen:
+                        continue
+                    jar[name] = seen[name]
+                    # Preserve original sign-in expiry for core login cookies.
+                    if name in muse.SESSION_COOKIES:
+                        if name not in expires and name in seen_exp:
+                            expires[name] = seen_exp[name]
+                    elif name in seen_exp:
+                        expires[name] = seen_exp[name]
+        info = await muse.renew_session(jar)
+        merged_cookies = {**jar, **info.cookies}
+        merged_expires = dict(expires)
+        for name, exp in info.cookie_expires.items():
+            if name in muse.SESSION_COOKIES and name in merged_expires:
+                continue
+            merged_expires[name] = exp
+        result = SessionInfo(
+            ok=info.ok,
+            cookies=merged_cookies,
+            cookie_expires=merged_expires,
+            meta=info.meta,
+        )
+        rotated_names = (
+            {k for k, v in merged_cookies.items() if jar.get(k) != v}
+            | {k for k, v in merged_expires.items() if expires.get(k) != v}
+        )
+        # Cookies live in the account's browser context, so writing the rotated ones
+        # through any open tab updates every tab and keeps hot and warm pages alive.
+        if live:
+            if not rotated_names:
+                return result
             rotated = account.model_copy(update={
-                "cookies": {**account.cookies, **info.cookies},
-                "cookie_expires": {**account.cookie_expires, **info.cookie_expires},
+                "cookies": merged_cookies,
+                "cookie_expires": merged_expires,
             })
             with contextlib.suppress(CDPError, TimeoutError):
-                await self._set_cookies(live[0].session, rotated)
-                return info
+                await self._set_cookies(live[0].session, rotated, only=rotated_names)
+                return result
         # Otherwise retire the account's tabs so new ones load the rotated cookies; a
         # tab in the middle of a request is closed when it is checked back in.
         async with self._tab_cond:
             idle = self._retire_tabs(account)
         for tab in idle:
             await self._close_tab(tab)
-        return info
+        return result
 
     # ------------------------------------------------------------ quota
     _QUOTA_CLICK_TIMEOUT = 8.0

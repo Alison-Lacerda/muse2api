@@ -117,6 +117,42 @@ async def status(svc: Annotated[Services, Depends(get_services)]) -> dict[str, A
     }
 
 
+_RECOVERABLE_META_KEYS = (
+    "auth_failures",
+    "last_auth_error_at",
+    "last_renew_error_at",
+    "wake_blocked_until",
+    "kind_blocked_until",
+)
+
+
+def _clear_health_state(acc: Account) -> None:
+    acc.status = AccountStatus.ACTIVE
+    acc.cooldown_until = 0.0
+    acc.last_error = None
+    for key in _RECOVERABLE_META_KEYS:
+        acc.meta.pop(key, None)
+
+
+def _find_upsert_target(svc: Services, body: AccountCreate) -> Account | None:
+    """Resolve an existing account to update when ``upsert=True``, without clobbering
+    another account when the caller intentionally chose a different label."""
+    if not body.upsert:
+        return None
+    norm_label = body.label.strip().lower()
+    if body.account_id:
+        acc = svc.pool.get(body.account_id)
+        if acc is not None:
+            acc_label = acc.label.strip().lower()
+            if not norm_label or not acc_label or acc_label == norm_label:
+                return acc
+    if norm_label:
+        matches = [a for a in svc.pool.all() if a.label.strip().lower() == norm_label]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
 @router.get("/accounts")
 async def list_accounts(svc: Annotated[Services, Depends(get_services)]) -> dict[str, Any]:
     return {"data": [a.public() for a in svc.pool.all()]}
@@ -124,9 +160,29 @@ async def list_accounts(svc: Annotated[Services, Depends(get_services)]) -> dict
 
 @router.post("/accounts")
 async def create_account(body: AccountCreate, svc: Annotated[Services, Depends(get_services)]) -> dict[str, Any]:
-    acc = _build_account(body)
-    await svc.pool.upsert(acc)
-    return {"account": acc.public(), "missing_cookies": missing_session_cookies(acc.cookies)}
+    built = _build_account(body)
+    target = _find_upsert_target(svc, body)
+    if target is not None:
+        changed = target.cookies != built.cookies
+        target.cookies = built.cookies
+        target.cookie_expires = built.cookie_expires
+        if body.label.strip():
+            target.label = body.label.strip()
+        _clear_health_state(target)
+        await svc.pool.upsert(target)
+        if changed:
+            await svc.driver.release_account(target.id)
+        return {
+            "account": target.public(),
+            "missing_cookies": missing_session_cookies(target.cookies),
+            "updated": True,
+        }
+    await svc.pool.upsert(built)
+    return {
+        "account": built.public(),
+        "missing_cookies": missing_session_cookies(built.cookies),
+        "updated": False,
+    }
 
 
 @router.post("/accounts/import")
@@ -150,18 +206,24 @@ async def import_accounts(body: AccountsImportRequest,
 async def update_account(account_id: str, body: AccountUpdate,
                          svc: Annotated[Services, Depends(get_services)]) -> dict[str, Any]:
     acc = _get(svc, account_id)
+    release = False
     if body.label is not None:
         acc.label = body.label
     if body.enabled is not None:
+        release = acc.enabled and not body.enabled
         acc.enabled = body.enabled
     if body.cookies is not None:
-        acc.cookies = {k: v for k, v in body.cookies.items() if v}
+        cookies = {k: v for k, v in body.cookies.items() if v}
+        # Open tabs still carry the old cookies: close them so new ones load the fresh set.
+        release = release or cookies != acc.cookies
+        acc.cookies = cookies
         # Fresh cookies give an invalid account another chance.
-        acc.status = AccountStatus.ACTIVE
-        acc.last_error = None
+        _clear_health_state(acc)
     if body.cookie_expires is not None:
         acc.cookie_expires = body.cookie_expires
     await svc.pool.upsert(acc)
+    if release:
+        await svc.driver.release_account(acc.id)
     return {"account": acc.public()}
 
 
@@ -170,15 +232,15 @@ async def delete_account(account_id: str, svc: Annotated[Services, Depends(get_s
     if not await svc.pool.remove(account_id):
         message = f"account '{account_id}' not found"
         raise NotFound(message)
+    # Without this the account's tabs, browser context and warm-up task outlive it.
+    await svc.driver.release_account(account_id)
     return {"deleted": account_id}
 
 
 @router.post("/accounts/{account_id}/reset")
 async def reset_account(account_id: str, svc: Annotated[Services, Depends(get_services)]) -> dict[str, Any]:
     acc = _get(svc, account_id)
-    acc.status, acc.cooldown_until, acc.last_error = AccountStatus.ACTIVE, 0.0, None
-    acc.meta.pop("kind_blocked_until", None)  # e.g. video after an unconfirmed VM wake
-    acc.meta.pop("wake_blocked_until", None)
+    _clear_health_state(acc)
     await svc.pool.upsert(acc)
     return {"account": acc.public()}
 
@@ -186,7 +248,12 @@ async def reset_account(account_id: str, svc: Annotated[Services, Depends(get_se
 @router.post("/accounts/{account_id}/renew")
 async def renew(account_id: str, svc: Annotated[Services, Depends(get_services)]) -> dict[str, Any]:
     _get(svc, account_id)
-    return await renew_account(svc.pool, svc.driver, account_id)
+    return await renew_account(
+        svc.pool,
+        svc.driver,
+        account_id,
+        auth_failure_threshold=svc.settings.keepalive_auth_failure_threshold,
+    )
 
 
 @router.get("/accounts/{account_id}/quota")

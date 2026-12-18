@@ -20,12 +20,29 @@
   }
   .sub { color: #8b949e; font-size: 11.5px; margin: 0 0 14px; }
   label { display: block; font-size: 11.5px; color: #8b949e; margin: 11px 0 4px; }
-  input {
+  input, select.input {
     width: 100%; padding: 8px 10px; border-radius: 7px;
     border: 1px solid #30363d; background: #161b22; color: #e6edf3; font-size: 12.5px;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
-  input:focus { outline: none; border-color: #2fbfab; }
+  input:focus, select.input:focus { outline: none; border-color: #2fbfab; }
+  .sync-box {
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid #30363d; background: #161b22; font-size: 12px;
+  }
+  .sync-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .sync-toggle {
+    display: flex; align-items: center; gap: 8px; margin: 0; color: #e6edf3;
+    font-size: 12px; cursor: pointer;
+  }
+  .sync-toggle input { width: auto; margin: 0; accent-color: #2fbfab; }
+  .sync-box select {
+    width: auto; padding: 4px 7px; border-radius: 6px;
+    border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font-size: 11.5px;
+  }
+  .sync-status { margin-top: 6px; font-size: 11px; color: #8b949e; line-height: 1.5; }
   button {
     width: 100%; margin-top: 16px; padding: 11px; border: 0; border-radius: 8px;
     background: linear-gradient(180deg, #2fbfab, #1da898); color: #04201c;
@@ -55,6 +72,7 @@
     <span id="t-title">muse2api Cookie Import</span>
     <select id="langSel" class="langsel" title="Language">
       <option value="en">English</option>
+      <option value="pt">Português</option>
       <option value="vi">Tiếng Việt</option>
       <option value="zh">中文</option>
     </select>
@@ -65,10 +83,26 @@
   <input id="base" placeholder="http://your-server:18610" spellcheck="false">
 
   <label>Admin Key</label>
-  <input id="key" placeholder="m2a-..." spellcheck="false">
+  <input id="key" placeholder="m2a-..." spellcheck="false" autocomplete="off">
 
   <label id="t-label-label">Account label (optional)</label>
   <input id="label" placeholder="e.g. muse-main" spellcheck="false">
+
+  <div class="sync-box">
+    <div class="sync-row">
+      <label class="sync-toggle" for="autoSync">
+        <input id="autoSync" type="checkbox">
+        <span id="t-auto-sync">Auto-sync cookies</span>
+      </label>
+      <select id="syncInterval" title="Sync interval">
+        <option value="30">30m</option>
+        <option value="120">2h</option>
+        <option value="360" selected>6h</option>
+        <option value="720">12h</option>
+      </select>
+    </div>
+    <div class="sync-status" id="syncStatus">Auto-sync off</div>
+  </div>
 
   <button id="go" type="button">Read and import</button>
   <button id="copy" type="button" style="margin-top:8px;background:#21262d;color:#e6edf3;border:1px solid #30363d">Copy cookie string (for Bulk import)</button>
@@ -90,6 +124,7 @@
     Cookies are never stored in extension storage.
   </div>
 
+  <script src="sync.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

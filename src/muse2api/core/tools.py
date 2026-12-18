@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from typing import Any, TypeAlias, cast
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +36,11 @@ _TOOL_ALIASES = {
 
 _XML_OPEN = "<tool_call>"
 _XML_CLOSE = "</tool_call>"
-_FENCE = "```"
+_FENCE_OPEN_RE = re.compile(r"(`{3,})([A-Za-z0-9_+-]*)[ \t]*\r?\n?")
+_INLINE_CODE_RE = re.compile(r"(?<!`)`[ \t]*(?:json\b[ \t]*)?(\{[^\n`]*\})`(?!`)")
+_INLINE_LANG_JSON_RE = re.compile(r"(?m)^[ \t]*json[ \t]+(\{.*\})[ \t]*$")
+# muse.ai renders code block language headers as a separate line before the fence.
+_STRAY_LANG_LABEL_RE = re.compile(r"(?:^|\n)[ \t]*(?:json|xml)[ \t]*\n*\Z", re.IGNORECASE)
 
 def _format_tool_lines(tool: dict[str, Any]) -> list[str]:
     """Render the prompt lines for a single tool definition."""
@@ -229,28 +231,55 @@ def _xml_blocks(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _json_code_blocks(text: str) -> list[tuple[int, int]]:
-    """Non-overlapping spans of ```json … ``` blocks whose body is JSON.
+def _find_closing_fence(text: str, fence: str, pos: int) -> tuple[int, int] | None:
+    """Find a closing fence with the exact backtick count of ``fence``."""
+    pattern = re.compile(rf"(?<!`){re.escape(fence)}(?!`)")
+    match = pattern.search(text, pos)
+    if match is None:
+        return None
+    return match.start(), match.end()
 
-    Deterministic linear scan (``str.find``) — no lazy/overlapping quantifiers.
-    """
-    spans: list[tuple[int, int]] = []
+
+def _fence_spans(
+    text: str,
+    available_tools: list[str] | None,
+) -> list[tuple[int, int, list[dict[str, Any]], bool]]:
+    """Variable-length ```...``` blocks carrying valid tool calls."""
+    spans: list[tuple[int, int, list[dict[str, Any]], bool]] = []
     pos = 0
-    while True:
-        start = text.find(_FENCE, pos)
-        if start < 0:
-            break
-        body_start = start + len(_FENCE)
-        if text.startswith("json", body_start):
-            tag_end = body_start + len("json")
-            if tag_end >= len(text) or text[tag_end].isspace():
-                body_start = tag_end
-        end = text.find(_FENCE, body_start)
-        if end < 0:
-            break
-        if text[body_start:end].strip().startswith("{"):
-            spans.append((start, end + len(_FENCE)))
-        pos = end + len(_FENCE)
+    while (opener := _FENCE_OPEN_RE.search(text, pos)) is not None:
+        fence, lang = opener.group(1), opener.group(2).lower()
+        body_start = opener.end()
+        closing = _find_closing_fence(text, fence, body_start)
+        if closing is None:
+            pos = body_start
+            continue
+        close_start, close_end = closing
+        body = text[body_start:close_start].strip()
+        if lang in ("", "json", "tool_call", "xml") and body.startswith(("{", "[")):
+            payload = _safe_json_loads(body)
+            if payload is not None:
+                calls = _calls_from_payload(payload, available_tools)
+                if calls:
+                    spans.append((opener.start(), close_end, calls, True))
+        pos = close_end
+    return spans
+
+
+def _inline_spans(
+    text: str,
+    available_tools: list[str] | None,
+) -> list[tuple[int, int, list[dict[str, Any]], bool]]:
+    """One-line inline code `` `json {...}` `` or bare ``json {...}`` tool calls."""
+    spans: list[tuple[int, int, list[dict[str, Any]], bool]] = []
+    for pattern in (_INLINE_CODE_RE, _INLINE_LANG_JSON_RE):
+        for match in pattern.finditer(text):
+            payload = _safe_json_loads(match.group(1).strip())
+            if payload is None:
+                continue
+            calls = _calls_from_payload(payload, available_tools)
+            if calls:
+                spans.append((match.start(), match.end(), calls, False))
     return spans
 
 
@@ -258,51 +287,40 @@ def _xml_content(text: str, start: int, end: int) -> str:
     return text[start + len(_XML_OPEN):end - len(_XML_CLOSE)].strip()
 
 
-def _fence_content(text: str, start: int, end: int) -> str:
-    inner = text[start + len(_FENCE):end - len(_FENCE)].strip()
-    if inner.startswith("json"):
-        inner = inner[len("json"):].lstrip()
-    return inner
-
-
-def _extract_blocks(
-    locate: Callable[[str], list[tuple[int, int]]],
-    content_at: Callable[[str, int, int], str],
-    text: str,
-    available_tools: list[str] | None,
-) -> tuple[list[dict[str, Any]], str] | None:
-    """Parse every located block; return (calls, remaining) or None."""
-    spans = locate(text)
-    if not spans:
+def _extract_from_blocks(
+    text: str, available_tools: list[str] | None,
+) -> tuple[list[dict[str, Any]] | None, str | None] | None:
+    """Parse XML <tool_call>, fenced JSON, and inline JSON blocks in document order."""
+    # Entries: (start, end, calls, strip_stray_lang_label)
+    candidates: list[tuple[int, int, list[dict[str, Any]], bool]] = []
+    for start, end in _xml_blocks(text):
+        payload = _safe_json_loads(_xml_content(text, start, end))
+        calls = _calls_from_payload(payload, available_tools) if payload is not None else []
+        candidates.append((start, end, calls, False))
+    candidates.extend(_fence_spans(text, available_tools))
+    candidates.extend(_inline_spans(text, available_tools))
+    if not candidates:
         return None
+
+    # Sort by start offset (earlier span wins; on tie prefer longer fenced/xml span).
+    candidates.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     calls: list[dict[str, Any]] = []
     remaining_parts: list[str] = []
     prev = 0
-    for start, end in spans:
-        payload = _safe_json_loads(content_at(text, start, end))
-        if payload is not None:
-            calls.extend(_calls_from_payload(payload, available_tools))
-        remaining_parts.append(text[prev:start])
+    for start, end, span_calls, strip_label in candidates:
+        if start < prev:
+            continue
+        calls.extend(span_calls)
+        segment = text[prev:start]
+        if strip_label:
+            segment = _STRAY_LANG_LABEL_RE.sub("", segment)
+        remaining_parts.append(segment)
         prev = end
     remaining_parts.append(text[prev:])
     if not calls:
         return None
-    return calls, "".join(remaining_parts).strip()
-
-
-def _extract_from_blocks(
-    text: str, available_tools: list[str] | None,
-) -> tuple[list[dict[str, Any]] | None, str | None] | None:
-    """Parse XML <tool_call> and markdown JSON blocks; return (calls, remaining) or None."""
-    for locate, content_at in (
-        (_xml_blocks, _xml_content),
-        (_json_code_blocks, _fence_content),
-    ):
-        found = _extract_blocks(locate, content_at, text, available_tools)
-        if found is not None:
-            calls, remaining = found
-            return calls, remaining or None
-    return None
+    remaining = "".join(remaining_parts).strip()
+    return calls, remaining or None
 
 
 def _bare_json_calls(

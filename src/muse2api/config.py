@@ -13,6 +13,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DriverName = Literal["mock", "browser", "http"]
 PoolStrategyName = Literal["round_robin", "lru", "affinity"]
 
+# Ad/analytics pixels and payment telemetry a muse.ai page embeds; none is needed to chat.
+DEFAULT_BLOCK_HOSTS = ",".join((
+    "fbthirdpartypixel.com", "connect.facebook.net", "facebook.com",
+    "googletagmanager.com", "google-analytics.com", "doubleclick.net",
+    "googleadservices.com", "googlesyndication.com",
+    "analytics.tiktok.com", "snap.licdn.com", "px.ads.linkedin.com", "bat.bing.com",
+    "static.ads-twitter.com", "ads-twitter.com", "redditstatic.com", "sc-static.net",
+    "stripe.network", "js.stripe.com",
+))
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -59,16 +69,29 @@ class Settings(BaseSettings):
         description="Proxy for the browser only, e.g. socks5://127.0.0.1:10808 or http://10.144.1.10:8080. "
         "Python's own calls (session renewal) follow http_proxy/https_proxy instead.",
     )
+    browser_block_hosts: str = Field(
+        default=DEFAULT_BLOCK_HOSTS,
+        description="Comma-separated hosts the browser never loads (subdomains included). "
+        "muse.ai pages pull in a dozen ad/analytics pixel iframes and payment telemetry, "
+        "each a separate renderer process per tab; blocking them saves memory and CPU. "
+        "Empty disables.",
+    )
+    browser_site_isolation: bool = Field(
+        default=True,
+        description="Chromium site isolation. False runs a tab's cross-site iframes in the "
+        "tab's own renderer instead of one process each, saving memory; the browser only "
+        "ever visits muse.ai.",
+    )
     browser_profile_dir: Path | None = None
     page_ready_timeout: float = 45.0
     warm_threads: int = Field(
-        default=2,
+        default=0,
         description="Pre-started muse.ai threads kept per account. A new thread takes muse.ai "
         "20-40s to answer its first message, a started one about 5s, so a chat that opens a new "
         "thread goes into a warm one instead. Each costs one extra short message of quota. "
         "Needs MUSE2API_ACCOUNT_MAX_CONCURRENCY of at least 2; 0 disables.",
     )
-    warm_prompt: str = Field(default="Hi", description="Message that starts a warm thread.")
+    warm_prompt: str = Field(default="Ready.", description="Message that starts a warm thread.")
     auto_conversation_key: bool = Field(
         default=False,
         description="Derive a deterministic per-API-key conversation key from the initial "
@@ -110,6 +133,18 @@ class Settings(BaseSettings):
     # --- keepalive (session renewal) ---
     keepalive_enabled: bool = True
     keepalive_interval: float = 600
+    keepalive_auth_failure_threshold: int = Field(
+        default=3,
+        ge=1,
+        description="Consecutive UpstreamAuthError failures during keepalive before marking "
+        "an account INVALID; earlier failures put it in short cooldown instead.",
+    )
+    keepalive_invalid_retry_interval: float = Field(
+        default=1800.0,
+        ge=0.0,
+        description="Seconds between automatic keepalive recovery probes for INVALID accounts. "
+        "0 disables probing INVALID accounts.",
+    )
 
     # --- persona reinforcement ---
     persona_prompt: str = Field(
@@ -139,6 +174,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @property
+    def block_hosts(self) -> tuple[str, ...]:
+        """``browser_block_hosts`` as clean, de-duplicated host names."""
+        seen: dict[str, None] = {}
+        for raw in self.browser_block_hosts.split(","):
+            host = raw.strip().lower().lstrip("*.").strip(".")
+            if host:
+                seen[host] = None
+        return tuple(seen)
 
     @property
     def media_dir(self) -> Path:
