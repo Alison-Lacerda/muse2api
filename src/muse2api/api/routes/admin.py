@@ -172,11 +172,15 @@ async def create_account(body: AccountCreate, svc: Annotated[Services, Depends(g
         if same_login and (srv_vml := target.cookies.get("hatch_vml")):
             srv_vml_exp = target.cookie_expires.get("hatch_vml", 0)
             inc_vml_exp = incoming_expires.get("hatch_vml", 0)
-            if "hatch_vml" not in incoming_cookies or srv_vml_exp > inc_vml_exp:
+            if "hatch_vml" not in incoming_cookies or srv_vml_exp > max(inc_vml_exp, int(time.time())):
                 incoming_cookies["hatch_vml"] = srv_vml
                 if srv_vml_exp:
                     incoming_expires["hatch_vml"] = srv_vml_exp
-        merged_expires = {k: v for k, v in target.cookie_expires.items() if k in incoming_cookies}
+        merged_expires = {
+            k: v
+            for k, v in target.cookie_expires.items()
+            if k in incoming_cookies and target.cookies.get(k) == incoming_cookies.get(k)
+        }
         for k, v in incoming_expires.items():
             if k in SESSION_COOKIES and k in merged_expires and target.cookies.get(k) == incoming_cookies.get(k):
                 continue

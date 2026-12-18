@@ -275,3 +275,34 @@ async def test_renew_account_preserves_login_expiry_for_session_cookies(tmp_path
     await renew_account(pool, ExpiryDriver(), "on")
     assert acc.cookie_expires["hatch_sess"] == 1500
     assert acc.cookie_expires["hatch_vml"] == 2000
+
+
+async def test_auth_error_during_quota_cooldown_preserves_quota_on_next_success(tmp_path: Path):
+    class FlakyOnceDriver(MockDriver):
+        def __init__(self) -> None:
+            super().__init__(delay=0)
+            self.calls = 0
+
+        async def renew_session(self, account: Account) -> SessionInfo:
+            self.calls += 1
+            if self.calls == 1:
+                raise UpstreamAuthError("temporary 401")
+            return SessionInfo(ok=True, cookies={"hatch_sess": "fresh"})
+
+    pool = await _pool(tmp_path)
+    acc = pool.get("on")
+    assert acc is not None
+    quota_until = time.time() + 3600
+    acc.status = AccountStatus.COOLING
+    acc.cooldown_until = quota_until
+    acc.last_error = "out of quota"
+
+    drv = FlakyOnceDriver()
+    await renew_account(pool, drv, "on", auth_failure_threshold=3, auth_cooldown=60.0)
+    assert acc.status == AccountStatus.COOLING
+    assert acc.cooldown_until == quota_until
+    assert "auth_cooldown_until" not in acc.meta
+
+    await renew_account(pool, drv, "on", auth_failure_threshold=3, auth_cooldown=60.0)
+    assert acc.status == AccountStatus.COOLING
+    assert acc.cooldown_until == quota_until

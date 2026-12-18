@@ -700,6 +700,9 @@ def test_admin_upsert_preserves_server_vml_and_does_not_revive_invalid_on_same_c
         async def release_account(self, account_id: str) -> None:
             released.append(account_id)
 
+    future_sess = int(time.time()) + 86400
+    future_vml = int(time.time()) + 3600
+    older_vml = int(time.time()) + 1800
     admin_hdr = {"Authorization": f"Bearer {settings.admin_key}"}
     with TestClient(create_app(settings, _SpyMock(delay=0))) as c:
         r1 = c.post("/admin/accounts", headers=admin_hdr, json={
@@ -709,7 +712,7 @@ def test_admin_upsert_preserves_server_vml_and_does_not_revive_invalid_on_same_c
                 "hatch_native_auth_device": "d1",
                 "hatch_vml": "v_server",
             },
-            "cookie_expires": {"hatch_sess": 1800000000, "hatch_vml": 2000},
+            "cookie_expires": {"hatch_sess": future_sess, "hatch_vml": future_vml},
             "upsert": True,
         })
         assert r1.status_code == 200
@@ -731,14 +734,14 @@ def test_admin_upsert_preserves_server_vml_and_does_not_revive_invalid_on_same_c
                 "hatch_native_auth_device": "d1",
                 "hatch_vml": "v_old_chrome",
             },
-            "cookie_expires": {"hatch_sess": 1900000000, "hatch_vml": 1500},
+            "cookie_expires": {"hatch_sess": future_sess + 1000, "hatch_vml": older_vml},
             "upsert": True,
         })
         assert r2.status_code == 200
         assert r2.json()["account"]["status"] == "invalid"
         assert acc.cookies["hatch_vml"] == "v_server"
-        assert acc.cookie_expires["hatch_vml"] == 2000
-        assert acc.cookie_expires["hatch_sess"] == 1800000000
+        assert acc.cookie_expires["hatch_vml"] == future_vml
+        assert acc.cookie_expires["hatch_sess"] == future_sess
         assert released == []
 
         # Raw Cookie header upsert preserves existing cookie_expires.
@@ -749,11 +752,71 @@ def test_admin_upsert_preserves_server_vml_and_does_not_revive_invalid_on_same_c
             "upsert": True,
         })
         assert r3.status_code == 200
-        assert acc.cookie_expires["hatch_sess"] == 1800000000
-        assert acc.cookie_expires["hatch_vml"] == 2000
+        assert acc.cookie_expires["hatch_sess"] == future_sess
+        assert acc.cookie_expires["hatch_vml"] == future_vml
         assert released == []
 
         # PATCH with empty cookies fails closed with 400.
         assert c.patch(
             f"/admin/accounts/{acc_id}", headers=admin_hdr, json={"cookies": {"hatch_sess": ""}},
         ).status_code == 400
+
+
+def test_admin_upsert_raw_header_drops_changed_expiry_and_expired_vml(settings: Settings) -> None:
+    from typing import Any, cast
+
+    from fastapi.testclient import TestClient
+
+    from muse2api.app import create_app
+    from muse2api.drivers.mock import MockDriver
+
+    now = int(time.time())
+    future_sess = now + 86400
+    future_dev = now + 172800
+    expired_vml = now - 60
+
+    admin_hdr = {"Authorization": f"Bearer {settings.admin_key}"}
+    with TestClient(create_app(settings, MockDriver(delay=0))) as c:
+        r1 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-raw",
+            "cookies": {
+                "hatch_sess": "s1",
+                "hatch_native_auth_device": "d1",
+                "hatch_vml": "v_expired",
+            },
+            "cookie_expires": {
+                "hatch_sess": future_sess,
+                "hatch_native_auth_device": future_dev,
+                "hatch_vml": expired_vml,
+            },
+            "upsert": True,
+        })
+        assert r1.status_code == 200
+        acc_id = r1.json()["account"]["id"]
+        pool = cast(Any, c.app).state.services.pool
+
+        # Expired server hatch_vml must NOT overwrite a manual raw Cookie header.
+        r2 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-raw",
+            "account_id": acc_id,
+            "cookies": "hatch_sess=s1; hatch_native_auth_device=d1; hatch_vml=v_manual",
+            "upsert": True,
+        })
+        assert r2.status_code == 200
+        acc = pool.get(acc_id)
+        assert acc.cookies["hatch_vml"] == "v_manual"
+        assert "hatch_vml" not in acc.cookie_expires
+        assert acc.cookie_expires["hatch_sess"] == future_sess
+
+        # Relogin via raw Cookie header drops stale expiry on rotated session cookie,
+        # while keeping the expiry for unchanged session cookies.
+        r3 = c.post("/admin/accounts", headers=admin_hdr, json={
+            "label": "muse-raw",
+            "account_id": acc_id,
+            "cookies": "hatch_sess=s2_relogin; hatch_native_auth_device=d1; hatch_vml=v_manual",
+            "upsert": True,
+        })
+        assert r3.status_code == 200
+        assert acc.cookies["hatch_sess"] == "s2_relogin"
+        assert "hatch_sess" not in acc.cookie_expires
+        assert acc.cookie_expires["hatch_native_auth_device"] == future_dev

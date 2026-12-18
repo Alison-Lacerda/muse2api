@@ -59,10 +59,11 @@ async def renew_account(
             current.status = AccountStatus.INVALID
             current.meta.pop("auth_cooldown_until", None)
         else:
-            until = max(current.cooldown_until, now + auth_cooldown)
+            auth_until = now + auth_cooldown
             current.status = AccountStatus.COOLING
-            current.cooldown_until = until
-            current.meta["auth_cooldown_until"] = until
+            if auth_until >= current.cooldown_until:
+                current.cooldown_until = auth_until
+                current.meta["auth_cooldown_until"] = auth_until
         await pool.upsert(current)
         return {
             "ok": False,
