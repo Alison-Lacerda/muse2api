@@ -235,7 +235,12 @@ def test_dashboard_html(client: TestClient):
     r = client.get("/dashboard")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/html")
-    assert "<title>muse2api dashboard</title>" in r.text
+    assert '<html lang="pt-BR">' in r.text
+    assert "<title>Painel muse2api</title>" in r.text
+    for expected in ("Visão geral", "Contas", "Chaves de API", "Requisições", "Por modelo", "Por código de status"):
+        assert expected in r.text
+    for unwanted in ("Theo model", "Theo status code"):
+        assert unwanted not in r.text
 
 
 def _wait_task(client: TestClient, auth: dict[str, str], task_id: str):
