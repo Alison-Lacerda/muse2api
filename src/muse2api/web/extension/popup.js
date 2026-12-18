@@ -30,7 +30,7 @@ const LANG_STRINGS = {
     copyBtn: "Copy cookie string (for Bulk import)",
     steps: `<b>Before you start:</b><br>
       1. Logged in to <a href="https://muse.ai/" target="_blank" style="color:#2fbfab">muse.ai</a> in <b>this browser</b>.<br>
-      2. Gateway URL and Admin Key filled in (from the muse2api dashboard "Accounts" tab).`,
+      2. Gateway URL (your dashboard address) and Admin Key (<code>MUSE2API_ADMIN_KEY</code> or <code>data/api_key</code>) filled in.`,
     foot: `Reads muse.ai cookies via <code>chrome.cookies</code> and POSTs to your gateway. Nothing sent to third parties. Cookies never stored.`,
     noBase: "Please enter the Gateway URL first.",
     noKey: "Please enter the Admin Key first.",
@@ -41,7 +41,7 @@ const LANG_STRINGS = {
     uploading: "Read {n} cookies, uploading to {base}\u2026",
     permNeeded: "Allow the extension to access {origin}, then click again.",
     cfBlocked: "Blocked by Cloudflare Access login.\nOpen {base}/cdn-cgi/access/logout, sign in again to /dashboard, then retry (or use 'Copy cookie string' below).",
-    badKey: "Invalid Admin Key (HTTP 401).\nCopy the correct key from the top of the muse2api dashboard.",
+    badKey: "Invalid Admin Key (HTTP 401).\nCheck MUSE2API_ADMIN_KEY or the server's data/api_key file.",
     httpError: "Import failed: HTTP {status}\n{body}",
     successCreated: "\u2713 Imported successfully",
     successUpdated: "\u2713 Synced existing account",
@@ -76,7 +76,7 @@ const LANG_STRINGS = {
   },
   pt: {
     title: "Importador de Cookies muse2api",
-    sub: "Sincronize a sess\u00e3o do muse.ai deste navegador para o seu gateway muse2api em um clique.",
+    sub: "Sincronize a sess\u00e3o do muse.ai deste navegador com o seu gateway muse2api em um clique.",
     baseLabel: "URL do Gateway",
     basePlaceholder: "https://seu-servidor:18610",
     keyLabel: "Chave de administra\u00e7\u00e3o",
@@ -89,18 +89,18 @@ const LANG_STRINGS = {
     copyBtn: "Copiar cookies (importa\u00e7\u00e3o em lote)",
     steps: `<b>Antes de come\u00e7ar:</b><br>
       1. Esteja conectado ao <a href="https://muse.ai/" target="_blank" style="color:#2fbfab">muse.ai</a> neste navegador.<br>
-      2. Preencha a URL do Gateway e a chave de administra\u00e7\u00e3o (aba "Contas" do painel muse2api).`,
+      2. Preencha a URL do Gateway (endere\u00e7o do painel) e a chave de administra\u00e7\u00e3o (<code>MUSE2API_ADMIN_KEY</code> ou <code>data/api_key</code>).`,
     foot: `L\u00ea apenas os cookies do muse.ai via <code>chrome.cookies</code> e os envia ao seu gateway. Nada vai para terceiros e os cookies nunca ficam salvos na extens\u00e3o.`,
     noBase: "Informe a URL do Gateway primeiro.",
     noKey: "Informe a chave de administra\u00e7\u00e3o primeiro.",
     reading: "Lendo cookies do muse.ai\u2026",
-    noCookieStore: "N\u00e3o foi poss\u00edvel identificar o armazenamento de cookies desta janela. Abra a extens\u00e3o na janela logada no muse.ai (e ative \"Permitir em an\u00f4nima\" em chrome://extensions se estiver usando janela an\u00f4nima).",
+    noCookieStore: "N\u00e3o foi poss\u00edvel identificar o armazenamento de cookies desta janela. Abra a extens\u00e3o na janela logada no muse.ai (e ative \"Permitir no modo de navega\u00e7\u00e3o an\u00f4nima\" em chrome://extensions se estiver usando janela an\u00f4nima).",
     noCookies: "Nenhum cookie do muse.ai encontrado.\nEntre em https://muse.ai/ neste navegador primeiro e tente novamente.",
     missingCore: "Lidos {n} cookies, mas faltam os principais: {missing}\nFa\u00e7a login no muse.ai at\u00e9 abrir o chat e tente novamente.",
     uploading: "Lidos {n} cookies, enviando para {base}\u2026",
     permNeeded: "Permita que a extens\u00e3o acesse {origin} e clique novamente.",
     cfBlocked: "Bloqueado pelo login do Cloudflare Access.\nAbra {base}/cdn-cgi/access/logout, entre novamente em /dashboard e tente de novo (ou use \"Copiar cookies\" abaixo).",
-    badKey: "Chave de administra\u00e7\u00e3o inv\u00e1lida (HTTP 401).\nCopie a chave correta no painel muse2api.",
+    badKey: "Chave de administra\u00e7\u00e3o inv\u00e1lida (HTTP 401).\nVerifique MUSE2API_ADMIN_KEY ou o arquivo data/api_key do servidor.",
     httpError: "Falha ao importar: HTTP {status}\n{body}",
     successCreated: "\u2713 Conta importada",
     successUpdated: "\u2713 Conta existente sincronizada",
@@ -116,7 +116,7 @@ const LANG_STRINGS = {
     unknown: "desconhecido",
     syncOff: "Sincroniza\u00e7\u00e3o autom\u00e1tica desligada",
     syncWaiting: "Sincroniza\u00e7\u00e3o ativa (a cada {mins} min). Aguardando primeiro envio.",
-    syncIncognitoDenied: "A sincroniza\u00e7\u00e3o autom\u00e1tica exige janela normal (janelas an\u00f4nimas somem ao fechar).",
+    syncIncognitoDenied: "A sincroniza\u00e7\u00e3o autom\u00e1tica exige janela normal (janelas an\u00f4nimas se perdem ao fechar).",
     syncPermDenied: "Permita o acesso a {origin} para ligar a sincroniza\u00e7\u00e3o autom\u00e1tica.",
     syncOk: "\u00daltima sincroniza\u00e7\u00e3o OK ({time}) \u00b7 {id}",
     syncErr: "\u00daltimo erro ({time}): {err}",
@@ -240,9 +240,6 @@ let lang = "pt";
 try {
   const saved = localStorage.getItem(LANG_KEY);
   if (saved && LANG_STRINGS[saved]) lang = saved;
-  else if (/^en\b/i.test(navigator.language || "")) lang = "en";
-  else if (/^zh\b/i.test(navigator.language || "")) lang = "zh";
-  else if (/^vi\b/i.test(navigator.language || "")) lang = "vi";
 } catch (_e) {}
 
 function s(key, vars) {

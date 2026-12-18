@@ -68,7 +68,7 @@
   .ok { color: #3fb950; } .bad { color: #f85149; } .warn { color: #d29922; }
   .foot {
     margin-top: 14px; padding-top: 11px; border-top: 1px solid #21262d;
-    font-size: 11px; color: #6e7681; line-height: 1.7;
+    font-size: 11px; color: #8b949e; line-height: 1.7;
   }
   code { background: #161b22; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
 </style>
@@ -84,7 +84,7 @@
       <option value="zh">中文</option>
     </select>
   </h1>
-  <p class="sub" id="t-sub">Sincronize a sessão do muse.ai deste navegador para o seu gateway muse2api em um clique.</p>
+  <p class="sub" id="t-sub">Sincronize a sessão do muse.ai deste navegador com o seu gateway muse2api em um clique.</p>
 
   <label id="t-base-label">URL do Gateway</label>
   <input id="base" placeholder="https://seu-servidor:18610" spellcheck="false">
@@ -118,20 +118,15 @@
   <button id="copy" type="button" style="margin-top:8px;background:#21262d;color:#e6edf3;border:1px solid #30363d">Copiar cookies (importação em lote)</button>
 
   <div class="steps" id="t-steps">
-    <b>Antes de começar, confira duas coisas:</b><br>
-    1. Você está conectado ao <a href="https://muse.ai/" target="_blank" style="color:#2fbfab">muse.ai</a>
-       <b>neste navegador</b> (e consegue ver a tela do chat).<br>
-    2. A URL do Gateway e a chave de administração acima estão preenchidas
-       (copie do topo da aba "Contas" no painel muse2api).
+    <b>Antes de começar:</b><br>
+    1. Esteja conectado ao <a href="https://muse.ai/" target="_blank" style="color:#2fbfab">muse.ai</a> neste navegador.<br>
+    2. Preencha a URL do Gateway (endereço do painel) e a chave de administração (<code>MUSE2API_ADMIN_KEY</code> ou <code>data/api_key</code>).
   </div>
 
   <div id="log"></div>
 
   <div class="foot" id="t-foot">
-    Esta extensão lê apenas os cookies do muse.ai (incluindo os httpOnly) via
-    <code>chrome.cookies</code> e os envia para a URL do Gateway informada.
-    Nada é coletado ou enviado para terceiros.
-    Os cookies nunca ficam salvos no armazenamento da extensão.
+    Lê apenas os cookies do muse.ai via <code>chrome.cookies</code> e os envia ao seu gateway. Nada vai para terceiros e os cookies nunca ficam salvos na extensão.
   </div>
 
   <script src="sync.js"></script>

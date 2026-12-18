@@ -19,7 +19,7 @@
   --ok: #1d7a45; --ok-bg: #e2f3e8; --warn: #9a5b00; --warn-bg: #fdf0d9; --warn-line: #e3a23b;
   --err: #b8322f; --err-bg: #fbe6e5; --info: #2b5f9e; --info-bg: #e3edf9;
   --bar: #0b6b61; --bar-err: #d0544f; --grid: #e6e9e4;
-  --side-bg: #11171a; --side-2: #192125; --side-border: #222c31; --side-text: #c8d1d5; --side-muted: #7a878e; --side-accent: #3fd1bd;
+  --side-bg: #11171a; --side-2: #192125; --side-border: #222c31; --side-text: #c8d1d5; --side-muted: #8f9da5; --side-accent: #3fd1bd;
   --shadow: 0 1px 2px rgba(17, 23, 26, .05);
   --shadow-lg: 0 18px 50px rgba(10, 14, 16, .28);
   --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", sans-serif;
@@ -195,11 +195,14 @@ tr.click:hover td { background: var(--panel-2); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.num { font-family: var(--mono); font-size: 12.5px; }
 td.trunc { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
-td.zero { color: var(--faint); }
+td.zero { color: var(--muted); }
 td.hot { color: var(--err); font-weight: 650; }
 td .sub { color: var(--muted); font-size: 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 td.actions { text-align: right; }
 td.actions .row { flex-wrap: nowrap; justify-content: flex-end; gap: 4px; }
+table.resp th, table.resp td { padding: 8px 6px; }
+table.resp td .sub { max-width: 185px; }
+table.resp td.actions .btn.sm { padding: 2px 6px; font-size: 12px; }
 tr.sep td { background: var(--panel-2); color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; font-weight: 650; padding: 6px 12px; }
 tr.builtin td:first-child b { font-family: var(--mono); font-size: 12.5px; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
@@ -214,7 +217,7 @@ tr.builtin td:first-child b { font-family: var(--mono); font-size: 12.5px; }
 .summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .summary .badge { font-size: 12px; line-height: 24px; padding: 0 10px; border-radius: 12px; }
 .summary .badge b { font-family: var(--mono); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
 .acc { display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .acc::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--rail, var(--border)); }
 .acc.s-active { --rail: var(--ok); } .acc.s-cooling { --rail: var(--info); } .acc.s-invalid { --rail: var(--err); } .acc.s-disabled { --rail: var(--border-strong); }
@@ -236,7 +239,8 @@ tr.builtin td:first-child b { font-family: var(--mono); font-size: 12.5px; }
 .s-quota .cooldown { background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn-line) 55%, transparent); }
 .reason { margin: 0 14px 10px 16px; font-size: 12px; border-radius: 7px; padding: 6px 9px; overflow-wrap: anywhere; background: var(--err-bg); color: var(--err); font-family: var(--mono); line-height: 1.45; max-height: 82px; overflow-y: auto; }
 .s-quota .reason, .s-cooling .reason { background: var(--panel-2); color: var(--muted); }
-.acc-actions { display: flex; gap: 6px; padding: 9px 14px 10px 16px; border-top: 1px solid var(--border); margin-top: auto; flex-wrap: wrap; }
+.acc-actions { display: flex; gap: 4px; padding: 9px 12px 10px 14px; border-top: 1px solid var(--border); margin-top: auto; flex-wrap: wrap; }
+.acc-actions .btn.sm { padding: 2px 7px; font-size: 12px; }
 .acc-actions .spacer { flex: 1; }
 /* quota + expiry + bulk-import */
 .quota-bar { margin: 0 14px 10px 16px; }
@@ -453,7 +457,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
           <div class="tablewrap">
             <table class="resp">
               <thead><tr>
-                <th>Nome</th><th class="hide-sm">Chave</th><th>Status</th><th class="num">Total</th><th class="num">24h</th><th class="num">Erros 24h</th><th>Última requisição</th><th class="hide-sm">Criada</th><th></th>
+                <th>Nome</th><th class="hide-sm">Chave</th><th>Status</th><th class="num">Total</th><th class="num">24h</th><th class="num">Erros 24h</th><th>Último uso</th><th class="hide-sm">Criada</th><th></th>
               </tr></thead>
               <tbody id="keys-body"></tbody>
             </table>
@@ -519,6 +523,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const PAGES = {overview: "Visão geral", accounts: "Contas", keys: "Chaves de API", requests: "Requisições"};
+  const BUILTIN_LABEL = {legacy: "legada", admin: "admin"};
   const DRIVER_LABEL = {browser: "navegador", mock: "simulado", http: "http"};
   const VM_STATE_LABEL = {running: "em execução", stopped: "parada", starting: "iniciando", sleeping: "hibernando", ready: "pronta"};
   const TASK_STATUS_LABEL = {succeeded: "concluída", failed: "falhou", cancelled: "cancelada", running: "em andamento"};
@@ -584,6 +589,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   }
   function keyLabel(id, fallback) {
     if (!id) return fallback || "(não autenticada)";
+    if (BUILTIN_LABEL[id]) return BUILTIN_LABEL[id];
     const k = state.keys.find((x) => x.id === id);
     return k ? k.name : (fallback || id);
   }
@@ -1006,10 +1012,13 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
       }
     });
     const ticks = Math.max(2, Math.floor(W / 110)), step = Math.max(1, Math.round(series.length / ticks));
+    let lastTxt = "";
     for (let i = 0; i < series.length; i += step) {
       const d = new Date(series[i].t * 1000);
       const txt = bucket >= 3 * 3600 ? d.toLocaleDateString("pt-BR", {month: "short", day: "numeric"})
         : d.toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit", hour12: false});
+      if (txt === lastTxt) continue;
+      lastTxt = txt;
       out += `<text x="${L + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${esc(txt)}</text>`;
     }
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Requisições ao longo do tempo">${out}</svg>`;
@@ -1116,7 +1125,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     return `${n(u.total)} data-label="Total">${fmtNum(u.total || 0)}</td>
       ${n(u.requests_24h)} data-label="24h">${fmtNum(u.requests_24h || 0)}</td>
       ${n(u.errors_24h, "hot")} data-label="Erros 24h">${fmtNum(u.errors_24h || 0)}</td>
-      <td data-label="Última requisição" title="${esc(fullTime(u.last_request_at))}">${esc(u.last_request_at ? ago(u.last_request_at) : "nenhuma ainda")}</td>`;
+      <td data-label="Último uso" title="${esc(fullTime(u.last_request_at))}">${esc(u.last_request_at ? ago(u.last_request_at) : "nunca")}</td>`;
   }
 
   async function loadKeys() {
@@ -1129,7 +1138,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     $("#key-tiles").innerHTML = [
       tile("Chaves ativas", fmtNum(active), `${fmtNum(revoked)} ${revoked === 1 ? "revogada" : "revogadas"}`),
       tile("Requisições 24h", fmtNum(req24), "todas as chaves, sem verificações"),
-      tile("Erros, 24h", fmtNum(err24), req24 ? `${fmtPct(err24 / req24)} das requisições` : "-", err24 && err24 / req24 >= 0.1 ? "bad" : ""),
+      tile("Erros 24h", fmtNum(err24), req24 ? `${fmtPct(err24 / req24)} das requisições` : "-", err24 && err24 / req24 >= 0.1 ? "bad" : ""),
     ].join("");
     const statusBadgeK = (k) => k.revoked ? `<span class="badge b-err">revogada</span>` : `<span class="badge b-ok">ativa</span>`;
     const rows = state.keys.map((k) => `<tr class="click" data-id="${esc(k.id)}" tabindex="0" title="Ver requisições de ${esc(k.name)}">
@@ -1144,14 +1153,17 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
           <button class="btn sm danger" type="button" data-act="delete">Excluir</button>
         </div></td>
       </tr>`).join("") || `<tr><td colspan="9" class="empty" style="grid-column:1/-1">Nenhuma chave ainda. Clique em <b>Emitir chave de API</b> para criar a primeira.</td></tr>`;
-    const builtin = state.builtin.map((b) => `<tr class="click builtin" data-id="${esc(b.id)}" tabindex="0" title="Ver requisições de ${esc(b.name)}">
-        <td class="cell-name"><div><b>${esc(b.name)}</b><div class="sub">${esc(BUILTIN_NOTE[b.id] || "")}</div></div><span class="m-status"><span class="badge b-mute">integrada</span></span></td>
+    const builtin = state.builtin.map((b) => {
+      const bName = BUILTIN_LABEL[b.id] || b.name;
+      return `<tr class="click builtin" data-id="${esc(b.id)}" tabindex="0" title="Ver requisições de ${esc(bName)}">
+        <td class="cell-name"><div><b>${esc(bName)}</b><div class="sub">${esc(BUILTIN_NOTE[b.id] || "")}</div></div><span class="m-status"><span class="badge b-mute">integrada</span></span></td>
         <td class="mono hide-sm muted" data-label="Chave">variável</td>
         <td class="cell-status" data-label="Status"><span class="badge b-mute">integrada</span></td>
         ${usageCells(b.usage)}
         <td class="hide-sm muted" data-label="Criada">-</td>
         <td class="actions muted" style="font-size:12px">somente leitura</td>
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
     $("#keys-body").innerHTML = rows + (builtin ? `<tr class="sep"><td colspan="9">Identidades integradas</td></tr>${builtin}` : "");
   }
 
@@ -1239,7 +1251,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
   function fillFilterOptions() {
     const keySel = $("#f-key"), accSel = $("#f-account");
     const keyVal = keySel.value || state.pendingKey || "", accVal = accSel.value || state.pendingAccount || "";
-    keySel.innerHTML = `<option value="">Qualquer chave</option><option value="legacy">legada (legacy)</option><option value="admin">admin</option>`
+    keySel.innerHTML = `<option value="">Qualquer chave</option><option value="legacy">legada</option><option value="admin">admin</option>`
       + state.keys.map((k) => `<option value="${esc(k.id)}">${esc(k.name)}${k.revoked ? " (revogada)" : ""}</option>`).join("");
     accSel.innerHTML = `<option value="">Qualquer conta</option>`
       + state.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.label || a.id)}</option>`).join("");
@@ -1256,11 +1268,17 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     state.pendingKey = state.pendingAccount = "";
     renderChips();
   }
+  const STATUS_CHIP = {failed: "Erros"};
   function renderChips() {
     const chips = [];
-    const k = $("#f-key").value, a = $("#f-account").value;
+    const k = $("#f-key").value, a = $("#f-account").value, st = $("#f-status").value;
     if (k) chips.push(`<span class="chip">Chave: ${esc(keyLabel(k, k))}<button type="button" data-clear="f-key" aria-label="Limpar filtro de chave">${icon("x")}</button></span>`);
     if (a) chips.push(`<span class="chip">Conta: ${esc(accountLabel(a))}<button type="button" data-clear="f-account" aria-label="Limpar filtro de conta">${icon("x")}</button></span>`);
+    if (st) {
+      const sel = $("#f-status"), opt = sel.options[sel.selectedIndex];
+      const stLabel = STATUS_CHIP[st] || (opt ? opt.textContent : st);
+      chips.push(`<span class="chip">Status: ${esc(stLabel)}<button type="button" data-clear="f-status" aria-label="Limpar filtro de status">${icon("x")}</button></span>`);
+    }
     $("#f-chips").innerHTML = chips.join("");
   }
   $("#f-chips").addEventListener("click", (e) => {
@@ -1288,7 +1306,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
         <td class="mono">${esc(r.method)}</td>
         <td class="mono trunc" title="${esc(r.path)}">${esc(r.path)}${r.stream ? ` <span class="badge plain b-mute">stream</span>` : ""}${r.poll ? ` <span class="badge plain b-mute">verificação</span>` : ""}</td>
         <td class="hide-sm">${esc(r.model || "")}</td>
-        <td>${esc(r.key_name || "")}</td>
+        <td>${esc(r.key_id || r.key_name ? keyLabel(r.key_id, r.key_name) : "")}</td>
         <td class="hide-sm trunc">${esc(accountLabel(r.account_id))}</td>
         <td class="num" title="${esc(r.error || "")}">${statusBadge(r.status_code)}${taskBadge(r)}</td>
         <td class="num">${esc(fmtMs(r.latency_ms))}</td>
@@ -1304,7 +1322,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const fields = [
       ["ID", r.id], ["Horário", fullTime(r.ts)], ["Método", r.method], ["Caminho", r.path],
       ["Status", r.status_code], ["Latência", fmtMs(r.latency_ms)], ["Stream", r.stream ? "sim" : "não"],
-      ["Verificação (poll)", r.poll ? "sim" : "não"], ["Modelo", r.model], ["Chave", r.key_name ? `${r.key_name} (${r.key_id})` : ""],
+      ["Verificação (poll)", r.poll ? "sim" : "não"], ["Modelo", r.model], ["Chave", r.key_id ? `${keyLabel(r.key_id, r.key_name)} (${r.key_id})` : (r.key_name || "")],
       ["Conta", r.account_id ? `${accountLabel(r.account_id)} (${r.account_id})` : ""],
       ["Tarefa", r.task_id ? `${r.task_id} · ${TASK_STATUS_LABEL[r.task_status] || r.task_status || "em andamento"}${r.task_ms != null ? ` · ${fmtMs(r.task_ms)}` : ""}` : ""], ["IP do cliente", r.client_ip], ["User-Agent", r.user_agent],
     ];
@@ -1351,6 +1369,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     const p = new URLSearchParams();
     if ($("#f-key").value) p.set("key", $("#f-key").value);
     if ($("#f-account").value) p.set("account", $("#f-account").value);
+    if ($("#f-status").value) p.set("status", $("#f-status").value);
     const hash = `#requests${p.toString() ? `?${p}` : ""}`;
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
@@ -1359,10 +1378,11 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-si
     if (!page) page = store.get("muse2api.page") || "overview";
     if (!loaders[page]) page = "overview";
     state.page = page;
-    if (page === "requests" && (params.has("key") || params.has("account"))) {
+    if (page === "requests" && (params.has("key") || params.has("account") || params.has("status"))) {
       state.pendingKey = params.get("key") || "";
       state.pendingAccount = params.get("account") || "";
       $("#f-key").value = ""; $("#f-account").value = "";
+      $("#f-status").value = params.get("status") || "";
       state.offset = 0;
       fillFilterOptions();
     }
