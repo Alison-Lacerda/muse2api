@@ -102,3 +102,22 @@ def test_blank_browser_profile_dir_falls_back_to_data_dir(tmp_path: Path, monkey
     monkeypatch.setenv("MUSE2API_BROWSER_PROFILE_DIR", "")
     settings = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
     assert settings.profile_dir == tmp_path / "browser-profile"
+
+
+def test_media_mime_of_explicit_fallbacks(monkeypatch: pytest.MonkeyPatch):
+    from muse2api.core import media as media_mod
+    from muse2api.core.media import MediaStore
+
+    monkeypatch.setattr(media_mod.mimetypes, "guess_type", lambda _name: (None, None))
+    assert MediaStore.mime_of("x.webp") == "image/webp"
+    assert MediaStore.mime_of("task_ab4d3571b989438e.webp") == "image/webp"
+    assert MediaStore.mime_of("X.WEBP") == "image/webp"
+    assert MediaStore.mime_of("clip.mp4") == "video/mp4"
+    assert MediaStore.mime_of("clip.webm") == "video/webm"
+    assert MediaStore.mime_of("clip.mov") == "video/quicktime"
+    assert MediaStore.mime_of("img.png") == "image/png"
+    assert MediaStore.mime_of("img.jpg") == "image/jpeg"
+    assert MediaStore.mime_of("img.jpeg") == "image/jpeg"
+    assert MediaStore.mime_of("img.gif") == "image/gif"
+    assert MediaStore.mime_of("img.avif") == "image/avif"
+    assert MediaStore.mime_of("x.unknown") == "application/octet-stream"

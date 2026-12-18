@@ -1286,6 +1286,7 @@ class BrowserDriver(MuseDriver):
     # shown or attachment loading): giving up then threw away images that landed
     # a minute later, and the failover started the whole generation over.
     _OVERRUN_FACTOR = 2.5
+    _VIDEO_CLICK_DELAY = 5.0
 
     async def _text_only_action(self, tab: Tab, kind: str, text: str, grace: float,
                                 *, denied: bool, asked: bool) -> tuple[str, str | None]:
@@ -1356,6 +1357,51 @@ class BrowserDriver(MuseDriver):
                 return True
         return False
 
+    @staticmethod
+    def _video_srcs(state: dict[str, Any]) -> set[str]:
+        """All non-empty ``<video>`` srcs reported in a ``CHAT_STATE`` snapshot."""
+        srcs: set[str] = set()
+        for item in state.get("pageVideos") or []:
+            if isinstance(item, dict):
+                src = str(cast(dict[str, Any], item).get("src") or "")
+                if src:
+                    srcs.add(src)
+        return srcs
+
+    @staticmethod
+    def _fresh_page_video(page_videos: list[Any],
+                          base_srcs: set[str]) -> dict[str, Any] | None:
+        """Best newly mounted ready ``<video>`` on the page, or None.
+
+        Prefers highest ``readyState`` (>= 1), then unnested ``parentTid == ""``
+        over panel videos, then the latest element in DOM order.
+        """
+        best: dict[str, Any] | None = None
+        best_key: tuple[int, int, int] = (-1, -1, -1)
+        for idx, item in enumerate(page_videos):
+            if not isinstance(item, dict):
+                continue
+            d = cast(dict[str, Any], item)
+            src = str(d.get("src") or "")
+            if not src or src in base_srcs:
+                continue
+            ready_state = int(d.get("readyState") or 0)
+            if ready_state < 1:
+                continue
+            parent_tid = str(d.get("parentTid") or "")
+            key = (ready_state, 1 if not parent_tid else 0, idx)
+            if key > best_key:
+                best_key = key
+                best = {
+                    "src": src,
+                    "kind": "video",
+                    "w": int(d.get("w") or 0),
+                    "h": int(d.get("h") or 0),
+                    "readyState": ready_state,
+                    "parentTid": parent_tid,
+                }
+        return best
+
     async def _step_media(self, tab: Tab, st: dict[str, Any], kind: str,
                           ctx: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
         """Advance one media-wait iteration; returns (action, payload)."""
@@ -1363,12 +1409,68 @@ class BrowserDriver(MuseDriver):
         fresh = self._fresh_attachment(new_atts, kind)
         if fresh is not None:
             return "fresh", fresh
-        ctx["busy"] = bool(st.get("generating")) or self._has_pending_attachment(new_atts, kind)
-        # An attachment node for this kind is on the page but its (blob) src
-        # has not loaded yet -> media is still finalising, keep waiting.
-        if self._has_pending_attachment(new_atts, kind):
+        has_pending = self._has_pending_attachment(new_atts, kind)
+        generating = bool(st.get("generating"))
+        if kind == "video":
+            is_new_reply = self._is_new_reply(
+                st, ctx["base_count"], ctx.get("base_id", ""),
+            )
+            if has_pending or (not generating and is_new_reply):
+                page_video = self._fresh_page_video(
+                    st.get("pageVideos") or [],
+                    ctx.get("base_video_srcs") or set(),
+                )
+                if page_video is not None:
+                    log.info(
+                        "video captured from page <video> fallback "
+                        "(readyState=%s, parentTid=%r)",
+                        page_video["readyState"],
+                        page_video["parentTid"],
+                    )
+                    return "fresh", page_video
+        if has_pending:
             ctx["text_done_at"] = None
+            if generating:
+                ctx["pending_idle_since"] = None
+                ctx["busy"] = True
+                return "continue", None
+            now = time.monotonic()
+            if ctx.get("pending_idle_since") is None:
+                ctx["pending_idle_since"] = now
+            idle_for = now - ctx["pending_idle_since"]
+            if (
+                kind == "video"
+                and not ctx.get("video_card_clicked")
+                and idle_for >= self._VIDEO_CLICK_DELAY
+            ):
+                ctx["video_card_clicked"] = True
+                clicked = bool(
+                    await tab.session.evaluate(dom.CLICK_LAST_VIDEO_ATTACHMENT),
+                )
+                log.info(
+                    "video card pending %.1fs after generation stopped; "
+                    "clicked attachment card=%s",
+                    idle_for,
+                    clicked,
+                )
+                ctx["busy"] = idle_for <= ctx["grace"]
+                return "continue", None
+            if idle_for > ctx["grace"]:
+                ctx["busy"] = False
+                log.warning(
+                    "%s attachment stayed pending for %.1fs after generation "
+                    "stopped; attachments=%s pageVideos=%s",
+                    kind,
+                    idle_for,
+                    new_atts,
+                    st.get("pageVideos") or [],
+                )
+                message = f"{kind} attachment remained pending without ready media"
+                raise UpstreamError(message)
+            ctx["busy"] = True
             return "continue", None
+        ctx["pending_idle_since"] = None
+        ctx["busy"] = generating
         return await self._settle_text_only(tab, st, kind, ctx)
 
     def _wait_expired(self, elapsed: float, timeout: float, ctx: dict[str, Any]) -> bool:
@@ -1380,12 +1482,15 @@ class BrowserDriver(MuseDriver):
                           cancel: asyncio.Event | None) -> dict[str, Any]:
         ctx: dict[str, Any] = {
             "base_atts": len(base.get("attachments", [])),
+            "base_video_srcs": self._video_srcs(base),
             "base_count": base.get("agentCount", 0),
             "base_id": str(base.get("lastMessageId") or ""),
             "grace": self._MEDIA_GRACE.get(kind, 8.0),
             "denied": False,
             "asked": False,
             "text_done_at": None,
+            "pending_idle_since": None,
+            "video_card_clicked": False,
             "busy": False,
         }
         started = time.monotonic()
@@ -1399,7 +1504,7 @@ class BrowserDriver(MuseDriver):
             st = await self._state(tab)
             if st.get("approval"):
                 await self._deny_approvals(tab)
-                ctx["denied"], ctx["text_done_at"] = True, None
+                ctx["denied"], ctx["text_done_at"], ctx["pending_idle_since"] = True, None, None
                 continue
             if on_progress:
                 on_progress(min(95, int(elapsed / timeout * 100)))
@@ -1444,7 +1549,11 @@ class BrowserDriver(MuseDriver):
         if not (res or {}).get("ok"):
             message = f"failed to download generated {kind}: {(res or {}).get('err')}"
             raise UpstreamError(message)
-        mime = res.get("mime") or ("video/mp4" if kind == "video" else "image/png")
+        raw_mime = str(res.get("mime") or "").strip()
+        mime = raw_mime or ("video/mp4" if kind == "video" else "image/png")
+        if kind == "video" and mime.lower().startswith("image/"):
+            message = f"expected video media but downloaded {mime}"
+            raise UpstreamError(message)
         media_kind = cast(Literal["image", "video"], kind)
         return MediaResult(data=base64.b64decode(res["b64"]), mime=mime, kind=media_kind,
                            width=att.get("w") or None, height=att.get("h") or None)

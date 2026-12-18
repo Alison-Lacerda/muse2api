@@ -29,6 +29,17 @@ _EXT_BY_MIME = {
     "video/webm": ".webm",
     "video/quicktime": ".mov",
 }
+_MIME_BY_EXT = {
+    ".png": DEFAULT_IMAGE_MIME,
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".avif": "image/avif",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+}
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.[A-Za-z0-9]+$")
 
 
@@ -76,6 +87,9 @@ class MediaStore:
 
     @staticmethod
     def mime_of(name: str) -> str:
+        ext = Path(name).suffix.lower()
+        if ext in _MIME_BY_EXT:
+            return _MIME_BY_EXT[ext]
         return mimetypes.guess_type(name)[0] or "application/octet-stream"
 
 

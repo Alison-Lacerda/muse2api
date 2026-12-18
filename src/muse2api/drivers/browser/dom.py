@@ -17,6 +17,7 @@ AGENT_ITEM = '[data-message-item="true"][data-message-role="assistant"]'
 AGENT_BODY = '[data-hatch-assistant-message-body="true"]'
 AGENT_BUBBLE = 'div[class*="hatch-agent-bubble-bg"]'
 ATTACHMENT = '[data-testid^="hatch-chat-attachment-presentation-"]'
+VIDEO_ATTACHMENT = '[data-testid="hatch-chat-attachment-presentation-video"]'
 STOP_BUTTON = 'button[aria-label*="Stop" i]'
 # The agent asks before acting on the user's behalf (e.g. uploading the result to
 # muse.ai/files as a public link). Nobody answers it here, so it would block for minutes.
@@ -111,11 +112,51 @@ CHAT_STATE = f"""(() => {{
       h: m ? (m.videoHeight || m.naturalHeight || 0) : 0,
     }};
   }});
+  const videoMap = new Map();
+  for (const v of document.querySelectorAll('video')) {{
+    const src = v.currentSrc || v.src || (v.querySelector('source')?.src || '');
+    if (!src) continue;
+    const entry = {{
+      src,
+      w: v.videoWidth || 0,
+      h: v.videoHeight || 0,
+      readyState: v.readyState || 0,
+      parentTid: v.closest('[data-testid]')?.getAttribute('data-testid') || '',
+    }};
+    const prev = videoMap.get(src);
+    if (!prev) {{
+      videoMap.set(src, entry);
+    }} else {{
+      const pickNew = entry.readyState > prev.readyState
+        || (entry.readyState === prev.readyState && !entry.parentTid && !!prev.parentTid);
+      videoMap.set(src, {{
+        src,
+        w: pickNew ? (entry.w || prev.w) : (prev.w || entry.w),
+        h: pickNew ? (entry.h || prev.h) : (prev.h || entry.h),
+        readyState: Math.max(prev.readyState, entry.readyState),
+        parentTid: pickNew ? entry.parentTid : prev.parentTid,
+      }});
+    }}
+  }}
+  const pageVideos = [...videoMap.values()];
   const tail = document.body ? document.body.innerText.slice(-600) : '';
   return {{ agentCount, lastMessageId, lastText: last, lastHtml,
             generating: !!document.querySelector({q(STOP_BUTTON)}),
             approval: !!document.querySelector({q(APPROVAL_CARD)}),
-            attachments: atts, tail }};
+            attachments: atts, pageVideos, tail }};
+}})()"""
+
+
+# Click the latest video attachment card (or its inner [role="button"]) once as
+# a fallback when the card only renders a thumbnail and no <video> mounted yet.
+CLICK_LAST_VIDEO_ATTACHMENT = f"""(() => {{
+  const cards = [...document.querySelectorAll({q(VIDEO_ATTACHMENT)})];
+  if (!cards.length) return false;
+  const card = cards[cards.length - 1];
+  const target = card.querySelector('[role="button"]') || card;
+  if (!target || typeof target.click !== 'function') return false;
+  target.click();
+  return true;
 }})()"""
 
 
